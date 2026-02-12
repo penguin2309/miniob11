@@ -280,9 +280,12 @@ RC LogicalPlanGenerator::create_plan(UpdateStmt *update_stmt, unique_ptr<Logical
 
   // 2. Create Predicate operator if filter exists
   unique_ptr<LogicalOperator> predicate_oper;
-  RC rc = create_plan(filter_stmt, predicate_oper);
-  if (rc != RC::SUCCESS) {
-    return rc;
+  RC rc = RC::SUCCESS;
+  if (filter_stmt != nullptr) {
+    rc = create_plan(filter_stmt, predicate_oper);
+    if (rc != RC::SUCCESS) {
+      return rc;
+    }
   }
 
   // 3. Create Update operator
