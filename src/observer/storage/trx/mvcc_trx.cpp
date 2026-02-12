@@ -134,6 +134,16 @@ RC MvccTrx::insert_record(Table *table, Record &record)
   return rc;
 }
 
+RC MvccTrx::update_record(Table *table, Record &old_record, Record &new_record)
+{
+  RC rc = delete_record(table, old_record);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to delete old record during update. rc=%s", strrc(rc));
+    return rc;
+  }
+  return insert_record(table, new_record);
+}
+
 RC MvccTrx::delete_record(Table *table, Record &record)
 {
   Field begin_field;
