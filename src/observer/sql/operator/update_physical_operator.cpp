@@ -56,7 +56,7 @@ RC UpdatePhysicalOperator::open(Trx *trx)
     
     records_.emplace_back(std::move(saved_record));
   }
-  #printf("records_ size: %ld\n", records_.size());
+  //printf("records_ size: %ld\n", records_.size());
   child->close();
 
     // 遍历收集到的旧记录
@@ -84,9 +84,29 @@ RC UpdatePhysicalOperator::open(Trx *trx)
     char *field_ptr = record_data + field_meta_->offset();
     
     // 执行内存拷贝，把新值写入该位置
-    // 假设是简单类型（int/float/定长char），直接memcpy即可
-    // 注意：这里没有处理变长字段长度变化的情况，但在MiniOB初级实现里通常够用
-    memcpy(field_ptr, value_.data(), field_meta_->len());
+    if (field_meta_->type() == AttrType::CHARS) {
+      // 对于字符串类型，需要安全拷贝，防止越界读取
+      // Value中的字符串长度可能小于字段定义的长度
+      const char *src_data = value_.data();
+      int src_len = value_.length();
+      int dest_len = field_meta_->len();
+      
+      int copy_len = (src_len < dest_len) ? src_len : dest_len;
+      
+      // 拷贝有效数据
+      memcpy(field_ptr, src_data, copy_len);
+      
+      // 如果源数据较短，剩余部分填充0
+      if (copy_len < dest_len) {
+        memset(field_ptr + copy_len, 0, dest_len - copy_len);
+      }
+    } else {
+      // 对于其他定长类型(int/float等)，直接拷贝
+      // 注意：这里假设 value_ 的类型与 field_meta_ 类型一致且长度匹配
+      // 如果类型不匹配(如 string赋值给int)，这里简单的memcpy可能会导致数据错误
+      // 但为了修复 crash 问题，我们首先保证内存访问安全
+      memcpy(field_ptr, value_.data(), field_meta_->len());
+    }
 
     // 3. 调用事务接口执行更新
     // 必须传入 old_record 和 new_record，因为MVCC或UndoLog需要旧值
