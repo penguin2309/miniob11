@@ -1,0 +1,103 @@
+#include "sql/operator/update_physical_operator.h"
+#include "sql/stmt/update_stmt.h"
+#include "storage/table/table.h"
+#include "storage/trx/trx.h"
+#include "common/log/log.h"
+#include <cstring>
+using namespace std;
+
+
+
+RC UpdatePhysicalOperator::next() { return RC::RECORD_EOF; }
+
+RC UpdatePhysicalOperator::close() { return RC::SUCCESS; }
+
+UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, const FieldMeta *field_meta, const Value &value)
+    : table_(table), field_meta_(field_meta), value_(value)
+{}
+
+
+RC UpdatePhysicalOperator::open(Trx *trx)
+{
+  if (children_.empty()) {
+    return RC::SUCCESS;
+  }
+
+  unique_ptr<PhysicalOperator> &child = children_[0];
+
+  RC rc = child->open(trx);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("failed to open child operator: %s", strrc(rc));
+    return rc;
+  }
+
+  trx_ = trx;
+  vector<Record> records_;
+  while (OB_SUCC(rc = child->next())) {
+    Tuple *tuple = child->current_tuple();
+    if (nullptr == tuple) {
+      LOG_WARN("failed to get current record: %s", strrc(rc));
+      return rc;
+    }
+
+    RowTuple *row_tuple = static_cast<RowTuple *>(tuple);
+    Record   &record    = row_tuple->record();
+    
+    // Deep copy the record because the data in record might be invalid after child closed
+    Record saved_record;
+    saved_record.set_rid(record.rid());
+    saved_record.set_key(record.key());
+    rc = saved_record.new_record(record.len());
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to allocate memory for record. rc=%s", strrc(rc));
+      return rc;
+    }
+    memcpy(saved_record.data(), record.data(), record.len());
+    
+    records_.emplace_back(std::move(saved_record));
+  }
+  #printf("records_ size: %ld\n", records_.size());
+  child->close();
+
+    // 遍历收集到的旧记录
+  for (Record &old_record : records_) {
+    // 1. 创建新记录，并复制旧记录的内容
+    Record new_record;
+    new_record.set_rid(old_record.rid());
+    new_record.set_key(old_record.key());
+    rc = new_record.new_record(old_record.len());
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to allocate memory for new record. rc=%s", strrc(rc));
+      return rc;
+    }
+    memcpy(new_record.data(), old_record.data(), old_record.len());
+    
+    // 2. 修改指定字段的值
+    // field_meta_->offset() 是字段在记录中的字节偏移量
+    // field_meta_->len() 是字段长度
+    // value_.data 是新值的指针
+    
+    // 获取新记录的数据缓冲区指针
+    char *record_data = new_record.data(); 
+    
+    // 定位到要修改的字段位置
+    char *field_ptr = record_data + field_meta_->offset();
+    
+    // 执行内存拷贝，把新值写入该位置
+    // 假设是简单类型（int/float/定长char），直接memcpy即可
+    // 注意：这里没有处理变长字段长度变化的情况，但在MiniOB初级实现里通常够用
+    memcpy(field_ptr, value_.data(), field_meta_->len());
+
+    // 3. 调用事务接口执行更新
+    // 必须传入 old_record 和 new_record，因为MVCC或UndoLog需要旧值
+    rc = trx_->update_record(table_, old_record, new_record);
+    
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to update record: %s", strrc(rc));
+      return rc;
+    }
+  }
+  
+  return RC::SUCCESS;
+}
+
