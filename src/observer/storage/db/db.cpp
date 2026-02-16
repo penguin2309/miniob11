@@ -176,6 +176,39 @@ RC Db::create_table(const char *table_name, span<const AttrInfoSqlNode> attribut
   return RC::SUCCESS;
 }
 
+RC Db::drop_table(const char *table_name)
+{
+  if (opened_tables_.count(table_name) == 0) {
+    LOG_WARN("%s has not been opened before.", table_name);
+    return RC::SCHEMA_TABLE_NOT_EXIST;
+  }
+
+  Table *table = opened_tables_[table_name];
+  const TableMeta &meta = table->table_meta();
+  vector<string> index_names;
+  index_names.reserve(meta.index_num());
+  for (int i = 0; i < meta.index_num(); i++) {
+    const IndexMeta *index_meta = meta.index(i);
+    index_names.emplace_back(index_meta->name());
+  }
+
+  opened_tables_.erase(table_name);
+  delete table;
+
+  string base_dir = this->path();
+  std::filesystem::remove(table_meta_file(base_dir.c_str(), table_name));
+  std::filesystem::remove(table_data_file(base_dir.c_str(), table_name));
+  for (const string &index_name : index_names) {
+    std::filesystem::remove(table_index_file(base_dir.c_str(), table_name, index_name.c_str()));
+  }
+  std::filesystem::remove(table_lob_file(base_dir.c_str(), table_name));
+
+  LOG_INFO("Drop table success. table name=%s", table_name);
+  return RC::SUCCESS;
+}
+
+
+
 Table *Db::find_table(const char *table_name) const
 {
   unordered_map<string, Table *>::const_iterator iter = opened_tables_.find(table_name);
