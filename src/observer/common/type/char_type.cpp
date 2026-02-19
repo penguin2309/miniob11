@@ -15,9 +15,27 @@ See the Mulan PSL v2 for more details. */
 
 int CharType::compare(const Value &left, const Value &right) const
 {
-  ASSERT(left.attr_type() == AttrType::CHARS && right.attr_type() == AttrType::CHARS, "invalid type");
-  return common::compare_string(
+  ASSERT(left.attr_type() == AttrType::CHARS, "invalid type");
+  
+  if (right.attr_type() == AttrType::CHARS) {
+    return common::compare_string(
       (void *)left.value_.pointer_value_, left.length_, (void *)right.value_.pointer_value_, right.length_);
+  }
+
+  // If right is numeric, try to convert left to numeric
+  if (right.attr_type() == AttrType::INTS) {
+     int left_val = left.get_int();
+     int right_val = right.get_int();
+     return common::compare_int((void *)&left_val, (void *)&right_val);
+  }
+  
+  if (right.attr_type() == AttrType::FLOATS) {
+     float left_val = left.get_float();
+     float right_val = right.get_float();
+     return common::compare_float((void *)&left_val, (void *)&right_val);
+  }
+
+  return INT32_MAX;
 }
 
 RC CharType::set_value_from_str(Value &val, const string &data) const
