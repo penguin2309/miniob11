@@ -178,9 +178,9 @@ EXIT_CODE=$?
 echo ""
 echo "========================================"
 if [ $EXIT_CODE -eq 0 ]; then
-    print_info "测试执行成功！"
+    print_info "测试结束！"
 else
-    print_warn "测试执行失败，退出码: $EXIT_CODE"
+    print_warn "错误，退出码: $EXIT_CODE"
 fi
 
 exit $EXIT_CODE

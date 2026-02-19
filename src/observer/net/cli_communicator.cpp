@@ -83,22 +83,71 @@ RC CliCommunicator::read_event(SessionEvent *&event)
 RC CliCommunicator::write_result(SessionEvent *event, bool &need_disconnect)
 {
   SqlResult *sql_result = event->sql_result();
+  
+  // Color codes
+  const char *COLOR_RESET = "\033[0m";
+  const char *COLOR_RED = "\033[31m";
+  const char *COLOR_GREEN = "\033[32m";
+  const char *COLOR_CYAN = "\033[36m";
+  const char *COLOR_YELLOW = "\033[33m";
+
+  // Helper to write string with color
+  auto write_str = [&](const std::string &s) {
+    return writer_->writen(s.c_str(), s.length());
+  };
+
   if (!sql_result || !sql_result->has_operator() || sql_result->return_code() != RC::SUCCESS) {
-    return PlainCommunicator::write_result(event, need_disconnect);
+    // Handle error or non-operator result with color
+    std::string msg;
+    if (sql_result && !sql_result->state_string().empty()) {
+       msg = std::string(COLOR_RED) + strrc(sql_result->return_code()) + " > " + sql_result->state_string() + COLOR_RESET + "\n";
+    } else {
+       const char *res = (sql_result && RC::SUCCESS == sql_result->return_code()) ? "SUCCESS" : "FAILURE";
+       const char *color = (sql_result && RC::SUCCESS == sql_result->return_code()) ? COLOR_GREEN : COLOR_RED;
+       msg = std::string(color) + res + COLOR_RESET + "\n";
+    }
+    if (OB_FAIL(write_str(msg))) return RC::IOERR_WRITE;
+    
+    if (!need_disconnect) {
+      write_debug(event, need_disconnect);
+    }
+    writer_->flush();
+    return RC::SUCCESS;
   }
 
   RC rc = sql_result->open();
   if (OB_FAIL(rc)) {
     sql_result->close();
     sql_result->set_return_code(rc);
-    return PlainCommunicator::write_state(event, need_disconnect);
+    
+    std::string msg = std::string(COLOR_RED) + strrc(rc) + " > " + sql_result->state_string() + COLOR_RESET + "\n";
+    write_str(msg);
+    if (!need_disconnect) {
+      write_debug(event, need_disconnect);
+    }
+    writer_->flush();
+    return RC::SUCCESS;
+  }
+
+  const TupleSchema &schema = sql_result->tuple_schema();
+  int cell_num = schema.cell_num();
+
+  // If no columns (e.g., INSERT), print SUCCESS
+  if (cell_num == 0) {
+    sql_result->close();
+    std::string msg = std::string(COLOR_GREEN) + "SUCCESS" + COLOR_RESET + "\n";
+    if (OB_FAIL(write_str(msg))) return RC::IOERR_WRITE;
+    
+    if (!need_disconnect) {
+      write_debug(event, need_disconnect);
+    }
+    writer_->flush();
+    return RC::SUCCESS;
   }
 
   // Buffer results for alignment
   std::vector<std::vector<std::string>> rows;
   std::vector<size_t> widths;
-  const TupleSchema &schema = sql_result->tuple_schema();
-  int cell_num = schema.cell_num();
 
   // Initialize widths with header lengths
   for (int i = 0; i < cell_num; i++) {
@@ -124,37 +173,32 @@ RC CliCommunicator::write_result(SessionEvent *event, bool &need_disconnect)
   }
   sql_result->close();
 
-  // Helper to write string
-  auto write_str = [&](const std::string &s) {
-    return writer_->writen(s.c_str(), s.length());
-  };
-
   // Print Header
-  std::string border = "+";
+  std::string border = std::string(COLOR_CYAN) + "+";
   for (size_t w : widths) {
     border += std::string(w + 2, '-') + "+";
   }
-  border += "\n";
+  border += std::string(COLOR_RESET) + "\n";
 
   if (OB_FAIL(write_str(border))) return RC::IOERR_WRITE;
 
-  std::string header = "|";
+  std::string header = std::string(COLOR_CYAN) + "|";
   for (int i = 0; i < cell_num; i++) {
     const char *alias_ptr = schema.cell_at(i).alias();
     std::string alias = (alias_ptr ? alias_ptr : "");
-    header += " " + alias + std::string(widths[i] - alias.length(), ' ') + " |";
+    header += std::string(COLOR_YELLOW) + " " + alias + std::string(widths[i] - alias.length(), ' ') + std::string(COLOR_CYAN) + " |";
   }
-  header += "\n";
+  header += std::string(COLOR_RESET) + "\n";
   if (OB_FAIL(write_str(header))) return RC::IOERR_WRITE;
   if (OB_FAIL(write_str(border))) return RC::IOERR_WRITE;
 
   // Print Rows
   for (const auto &row : rows) {
-    std::string line = "|";
+    std::string line = std::string(COLOR_CYAN) + "|";
     for (int i = 0; i < cell_num; i++) {
-      line += " " + row[i] + std::string(widths[i] - row[i].length(), ' ') + " |";
+      line += std::string(COLOR_RESET) + " " + row[i] + std::string(widths[i] - row[i].length(), ' ') + std::string(COLOR_CYAN) + " |";
     }
-    line += "\n";
+    line += std::string(COLOR_RESET) + "\n";
     if (OB_FAIL(write_str(line))) return RC::IOERR_WRITE;
   }
   if (OB_FAIL(write_str(border))) return RC::IOERR_WRITE;
