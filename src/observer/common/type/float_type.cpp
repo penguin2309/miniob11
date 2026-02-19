@@ -68,6 +68,26 @@ RC FloatType::negative(const Value &val, Value &result) const
   return RC::SUCCESS;
 }
 
+RC FloatType::cast_to(const Value &val, AttrType type, Value &result) const
+{
+  switch (type) {
+    case AttrType::INTS: {
+      result.set_int((int)val.get_float());
+      return RC::SUCCESS;
+    }
+    case AttrType::CHARS: {
+      string str_val = std::to_string(val.get_float());
+      // remove trailing zeros? std::to_string usually gives 6 decimal places.
+      // Let's keep it simple for now or use common::double_to_str if available.
+      // Using std::to_string is safe.
+      result.set_string(str_val.c_str(), str_val.length());
+      return RC::SUCCESS;
+    }
+    default:
+      return RC::UNIMPLEMENTED;
+  }
+}
+
 RC FloatType::set_value_from_str(Value &val, const string &data) const
 {
   RC                rc = RC::SUCCESS;
