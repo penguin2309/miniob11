@@ -111,7 +111,25 @@ RC DefaultConditionFilter::init(Table &table, const ConditionSqlNode &condition)
   // NOTE：这里没有实现不同类型的数据比较，比如整数跟浮点数之间的对比
   // 但是选手们还是要实现。这个功能在预选赛中会出现
   if (type_left != type_right) {
-    return RC::SCHEMA_FIELD_TYPE_MISMATCH;
+    if (type_left == AttrType::DATES && type_right == AttrType::CHARS && !right.is_attr) {
+      Value cast_value;
+      RC rc = Value::cast_to(right.value, AttrType::DATES, cast_value);
+      if (rc != RC::SUCCESS) {
+        return rc;
+      }
+      right.value = cast_value;
+      type_right = AttrType::DATES;
+    } else if (type_right == AttrType::DATES && type_left == AttrType::CHARS && !left.is_attr) {
+      Value cast_value;
+      RC rc = Value::cast_to(left.value, AttrType::DATES, cast_value);
+      if (rc != RC::SUCCESS) {
+        return rc;
+      }
+      left.value = cast_value;
+      type_left = AttrType::DATES;
+    } else {
+      return RC::SCHEMA_FIELD_TYPE_MISMATCH;
+    }
   }
 
   return init(left, right, type_left, condition.comp);

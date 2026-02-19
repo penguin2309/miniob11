@@ -34,6 +34,7 @@ public:
   friend class IntegerType;
   friend class FloatType;
   friend class BooleanType;
+  friend class DateType;
   friend class CharType;
   friend class VectorType;
 
@@ -48,6 +49,7 @@ public:
   explicit Value(bool val);
   explicit Value(const char *s, int len = 0);
   explicit Value(const string_t &val);
+  explicit Value(int year, int month, int day);
 
   Value(const Value &other);
   Value(Value &&other);
@@ -92,6 +94,7 @@ public:
   void set_data(const char *data, int length) { this->set_data(const_cast<char *>(data), length); }
   void set_value(const Value &value);
   void set_boolean(bool val);
+  void set_date(int year, int month, int day);
 
   string to_string() const;
 
@@ -112,6 +115,9 @@ public:
   string   get_string() const;
   string_t get_string_t() const;
   bool     get_boolean() const;
+  int      get_date_year() const;
+  int      get_date_month() const;
+  int      get_date_day() const;
 
 public:
   void set_int(int val);

@@ -25,7 +25,7 @@ Value::Value(int val) { set_int(val); }
 Value::Value(float val) { set_float(val); }
 
 Value::Value(bool val) { set_boolean(val); }
-
+Value::Value(int year, int month, int day) { set_date(year, month, day); }
 Value::Value(const char *s, int len /*= 0*/) { set_string(s, len); }
 
 Value::Value(const string_t& s) { set_string(s.data(), s.size()); }
@@ -128,6 +128,10 @@ void Value::set_data(char *data, int length)
       value_.bool_value_ = *(int *)data != 0;
       length_            = length;
     } break;
+    case AttrType::DATES: {
+      value_.int_value_ = *(int *)data;
+      length_           = length;
+    } break;
     default: {
       LOG_WARN("unknown data type: %d", attr_type_);
     } break;
@@ -156,7 +160,13 @@ void Value::set_boolean(bool val)
   value_.bool_value_ = val;
   length_            = sizeof(val);
 }
-
+void Value::set_date(int year, int month, int day)
+{
+  reset();
+  attr_type_ = AttrType::DATES;
+  value_.int_value_ = year * 10000 + month * 100 + day;
+  length_ = sizeof(int);
+}
 void Value::set_string(const char *s, int len /*= 0*/)
 {
   reset();
@@ -205,6 +215,9 @@ void Value::set_value(const Value &value)
     } break;
     case AttrType::BOOLEANS: {
       set_boolean(value.get_boolean());
+    } break;
+    case AttrType::DATES: {
+      set_date(value.get_date_year(), value.get_date_month(), value.get_date_day());
     } break;
     default: {
       ASSERT(false, "got an invalid value type");
@@ -349,3 +362,24 @@ bool Value::get_boolean() const
   }
   return false;
 }
+
+int Value::get_date_year() const
+{
+  ASSERT(attr_type_ == AttrType::DATES, "attr type is not DATES");
+  return value_.int_value_ / 10000; 
+}
+
+int Value::get_date_month() const
+{
+  ASSERT(attr_type_ == AttrType::DATES, "attr type is not DATES");
+  return value_.int_value_ / 100 % 100;
+}
+
+int Value::get_date_day() const
+{
+  ASSERT(attr_type_ == AttrType::DATES, "attr type is not DATES");
+  return value_.int_value_ % 100; 
+}
+
+
+
