@@ -86,6 +86,12 @@ struct ConditionSqlNode
  * 甚至可以包含复杂的表达式。
  */
 
+struct FromSqlNode
+{
+  vector<string>           relations;
+  vector<ConditionSqlNode> conditions;
+};
+
 struct SelectSqlNode
 {
   vector<unique_ptr<Expression>> expressions;  ///< 查询的表达式

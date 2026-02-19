@@ -67,6 +67,8 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
         BY
         CREATE
         DROP
+        INNER
+        JOIN
         GROUP
         TABLE
         TABLES
@@ -133,8 +135,8 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
   vector<Value> *                            value_list;
   vector<ConditionSqlNode> *                 condition_list;
   vector<RelAttrSqlNode> *                   rel_attr_list;
-  vector<string> *                           relation_list;
   vector<string> *                           key_list;
+  FromSqlNode *                              from_node;
   char *                                     cstring;
   int                                        number;
   float                                      floats;
@@ -148,9 +150,9 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 %destructor { delete $$; } <expression_list>
 %destructor { delete $$; } <value_list>
 %destructor { delete $$; } <condition_list>
-// %destructor { delete $$; } <rel_attr_list>
-%destructor { delete $$; } <relation_list>
+// %destructor { delete $; } <rel_attr_list>
 %destructor { delete $$; } <key_list>
+%destructor { delete $$; } <from_node>
 
 %token <number> NUMBER
 %token <floats> FLOAT
@@ -174,7 +176,8 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 %type <cstring>             storage_format
 %type <key_list>            primary_key
 %type <key_list>            attr_list
-%type <relation_list>       rel_list
+%type <from_node>           rel_list
+%type <from_node>           table_ref
 %type <expression>          expression
 %type <expression>          aggregate_expression
 %type <expression_list>     expression_list
@@ -495,12 +498,15 @@ select_stmt:        /*  select 语句的语法解析树*/
       }
 
       if ($4 != nullptr) {
-        $$->selection.relations.swap(*$4);
+        $$->selection.relations.swap($4->relations);
+        if (!$4->conditions.empty()) {
+           $$->selection.conditions.insert($$->selection.conditions.end(), $4->conditions.begin(), $4->conditions.end());
+        }
         delete $4;
       }
 
       if ($5 != nullptr) {
-        $$->selection.conditions.swap(*$5);
+        $$->selection.conditions.insert($$->selection.conditions.end(), $5->begin(), $5->end());
         delete $5;
       }
 
@@ -597,19 +603,31 @@ relation:
       $$ = $1;
     }
     ;
-rel_list:
-    relation {
-      $$ = new vector<string>();
-      $$->push_back($1);
-    }
-    | relation COMMA rel_list {
-      if ($3 != nullptr) {
-        $$ = $3;
-      } else {
-        $$ = new vector<string>;
-      }
 
-      $$->insert($$->begin(), $1);
+table_ref:
+    relation {
+      $$ = new FromSqlNode();
+      $$->relations.push_back($1);
+    }
+    | table_ref INNER JOIN relation ON condition_list {
+      $$ = $1;
+      $$->relations.push_back($4);
+      if ($6 != nullptr) {
+        $$->conditions.insert($$->conditions.end(), $6->begin(), $6->end());
+        delete $6;
+      }
+    }
+    ;
+
+rel_list:
+    table_ref {
+      $$ = $1;
+    }
+    | rel_list COMMA table_ref {
+      $$ = $1;
+      $$->relations.insert($$->relations.end(), $3->relations.begin(), $3->relations.end());
+      $$->conditions.insert($$->conditions.end(), $3->conditions.begin(), $3->conditions.end());
+      delete $3;
     }
     ;
 

@@ -14,6 +14,7 @@ See the Mulan PSL v2 for more details. */
 
 #include "sql/stmt/insert_stmt.h"
 #include "common/log/log.h"
+#include "common/type/date_type.h"
 #include "storage/db/db.h"
 #include "storage/table/table.h"
 
@@ -45,6 +46,24 @@ RC InsertStmt::create(Db *db, const InsertSqlNode &inserts, Stmt *&stmt)
   if (field_num != value_num) {
     LOG_WARN("schema mismatch. value num=%d, field num in schema=%d", value_num, field_num);
     return RC::SCHEMA_FIELD_MISSING;
+  }
+
+  // check value types and validity
+  for (int i = 0; i < value_num; i++) {
+    const FieldMeta *field = table_meta.field(i + table_meta.sys_field_num());
+    const Value &val = values[i];
+    
+    if (field->type() == AttrType::DATES) {
+      if (val.attr_type() == AttrType::CHARS) {
+        Value temp_val;
+        DateType date_type;
+        RC rc = date_type.set_value_from_str(temp_val, val.get_string());
+        if (rc != RC::SUCCESS) {
+           LOG_WARN("invalid date format or value: %s", val.to_string().c_str());
+           return RC::INVALID_ARGUMENT;
+        }
+      }
+    }
   }
 
   // everything alright
