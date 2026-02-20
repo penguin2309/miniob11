@@ -651,7 +651,11 @@ condition_list:
       delete $1;
     }
     | condition AND condition_list {
-      $$ = $3;
+      if ($3 != nullptr) {
+        $$ = $3;
+      } else {
+        $$ = new vector<ConditionSqlNode>;
+      }
       $$->emplace_back(*$1);
       delete $1;
     }
