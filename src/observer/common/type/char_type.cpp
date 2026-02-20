@@ -23,13 +23,7 @@ int CharType::compare(const Value &left, const Value &right) const
   }
 
   // If right is numeric, try to convert left to numeric
-  if (right.attr_type() == AttrType::INTS) {
-     int left_val = left.get_int();
-     int right_val = right.get_int();
-     return common::compare_int((void *)&left_val, (void *)&right_val);
-  }
-  
-  if (right.attr_type() == AttrType::FLOATS) {
+  if (right.attr_type() == AttrType::INTS || right.attr_type() == AttrType::FLOATS) {
      float left_val = left.get_float();
      float right_val = right.get_float();
      return common::compare_float((void *)&left_val, (void *)&right_val);
@@ -46,6 +40,7 @@ RC CharType::set_value_from_str(Value &val, const string &data) const
 
 RC CharType::cast_to(const Value &val, AttrType type, Value &result) const
 {
+  //printf("cast_to: to");  
   switch (type) {
     case AttrType::DATES: {
       return DataType::type_instance(AttrType::DATES)->set_value_from_str(result, val.get_string());

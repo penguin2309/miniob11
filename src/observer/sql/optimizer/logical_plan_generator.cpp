@@ -173,7 +173,13 @@ RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<Logical
                                      ? static_cast<Expression *>(new FieldExpr(filter_obj_right.field))
                                      : static_cast<Expression *>(new ValueExpr(filter_obj_right.value)));
 
-    if (left->value_type() != right->value_type()) {
+    bool is_left_numeric = (left->value_type() == AttrType::INTS || left->value_type() == AttrType::FLOATS);
+    bool is_right_numeric = (right->value_type() == AttrType::INTS || right->value_type() == AttrType::FLOATS);
+    bool is_left_string = (left->value_type() == AttrType::CHARS);
+    bool is_right_string = (right->value_type() == AttrType::CHARS);
+    bool is_mixed_compare = (is_left_numeric && is_right_string) || (is_left_string && is_right_numeric);
+
+    if (!is_mixed_compare && left->value_type() != right->value_type()) {
       auto left_to_right_cost = implicit_cast_cost(left->value_type(), right->value_type());
       auto right_to_left_cost = implicit_cast_cost(right->value_type(), left->value_type());
       if (left_to_right_cost <= right_to_left_cost && left_to_right_cost != INT32_MAX) {

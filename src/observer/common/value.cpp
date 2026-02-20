@@ -264,6 +264,9 @@ int Value::get_int() const
 {
   switch (attr_type_) {
     case AttrType::CHARS: {
+      if (value_.pointer_value_ == nullptr) {
+        return 0;
+      }
       try {
         return (int)(stol(value_.pointer_value_));
       } catch (exception const &ex) {
@@ -290,30 +293,47 @@ int Value::get_int() const
 
 float Value::get_float() const
 {
+  //printf("I AM HERE in get_float\n");
   switch (attr_type_) {
     case AttrType::CHARS: {
-      try {
-        return stof(value_.pointer_value_);
-      } catch (exception const &ex) {
-        LOG_TRACE("failed to convert string to float. s=%s, ex=%s", value_.pointer_value_, ex.what());
+      if (value_.pointer_value_ == nullptr || value_.pointer_value_[0] == '\0') {
         return 0.0;
       }
+      
+      const char *str = value_.pointer_value_;
+      char *endptr = nullptr;
+      
+      // 使用 strtof 解析浮点数，它会自动处理到第一个非数字字符
+      float result = strtof(str, &endptr);
+      
+      // 如果完全没有解析出数字（比如第一个字符就不是数字）
+      if (endptr == str) {
+        LOG_TRACE("failed to convert string to float. s=%s", str);
+        return 0.0;
+      }
+      
+      return result;
     } break;
+      
     case AttrType::INTS: {
       return float(value_.int_value_);
     } break;
+      
     case AttrType::FLOATS: {
       return value_.float_value_;
     } break;
+      
     case AttrType::BOOLEANS: {
       return float(value_.bool_value_);
     } break;
+      
     default: {
       LOG_WARN("unknown data type. type=%d", attr_type_);
-      return 0;
+      return 0.0;
     }
   }
-  return 0;
+  
+  return 0.0;
 }
 
 string Value::get_string() const { return this->to_string(); }
