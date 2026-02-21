@@ -275,6 +275,15 @@ RC ExpressionBinder::bind_comparison_expression(
     return RC::INVALID_ARGUMENT;
   }
 
+  bool left_is_null = left_ptr->type() == ExprType::VALUE &&
+                      static_cast<ValueExpr *>(left_ptr)->get_value().is_null();
+  bool right_is_null = right_ptr->type() == ExprType::VALUE &&
+                       static_cast<ValueExpr *>(right_ptr)->get_value().is_null();
+  if (left_is_null || right_is_null) {
+    bound_expressions.emplace_back(std::move(expr));
+    return RC::SUCCESS;
+  }
+
   bool is_left_numeric = (left_ptr->value_type() == AttrType::INTS || left_ptr->value_type() == AttrType::FLOATS);
   bool is_right_numeric = (right_ptr->value_type() == AttrType::INTS || right_ptr->value_type() == AttrType::FLOATS);
   bool is_left_string = (left_ptr->value_type() == AttrType::CHARS);

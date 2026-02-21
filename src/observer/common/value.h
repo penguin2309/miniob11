@@ -90,6 +90,8 @@ public:
   }
 
   void set_type(AttrType type) { this->attr_type_ = type; }
+  void set_null(AttrType type = AttrType::UNDEFINED);
+  bool is_null() const { return is_null_; }
   void set_data(char *data, int length);
   void set_data(const char *data, int length) { this->set_data(const_cast<char *>(data), length); }
   void set_value(const Value &value);
@@ -129,6 +131,7 @@ public:
 private:
   AttrType attr_type_ = AttrType::UNDEFINED;
   int      length_    = 0;
+  bool     is_null_   = false;
 
   union Val
   {

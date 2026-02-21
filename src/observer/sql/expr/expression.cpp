@@ -142,6 +142,10 @@ ComparisonExpr::~ComparisonExpr() {}
 RC ComparisonExpr::compare_value(const Value &left, const Value &right, bool &result) const
 {
   RC  rc         = RC::SUCCESS;
+  if (left.is_null() || right.is_null()) {
+    result = false;
+    return rc;
+  }
   int cmp_result = left.compare(right);
   result         = false;
   switch (comp_) {
@@ -361,6 +365,10 @@ RC ArithmeticExpr::calc_value(const Value &left_value, const Value &right_value,
 
   const AttrType target_type = value_type();
   value.set_type(target_type);
+  if (left_value.is_null() || (right_ != nullptr && right_value.is_null())) {
+    value.set_null();
+    return rc;
+  }
 
   switch (arithmetic_type_) {
     case Type::ADD: {

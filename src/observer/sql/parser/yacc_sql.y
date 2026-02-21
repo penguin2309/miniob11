@@ -524,7 +524,9 @@ value:
       free(tmp);
     }
     | NULL_T {
-      $$ = new Value();
+      Value *null_value = new Value();
+      null_value->set_null();
+      $$ = null_value;
     }
     ;
 storage_format:
