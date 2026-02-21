@@ -15,6 +15,8 @@ See the Mulan PSL v2 for more details. */
 #include "common/log/log.h"
 #include "common/lang/string.h"
 #include "common/lang/ranges.h"
+#include "common/type/data_type.h"
+#include <climits>
 #include "sql/parser/expression_binder.h"
 #include "sql/expr/expression_iterator.h"
 
@@ -245,9 +247,9 @@ RC ExpressionBinder::bind_comparison_expression(
     return RC::INVALID_ARGUMENT;
   }
 
-  unique_ptr<Expression> &left = child_bound_expressions[0];
-  if (left.get() != left_expr.get()) {
-    left_expr.reset(left.release());
+  unique_ptr<Expression> &bound_left = child_bound_expressions[0];
+  if (bound_left.get() != left_expr.get()) {
+    left_expr.reset(bound_left.release());
   }
 
   child_bound_expressions.clear();
@@ -261,9 +263,57 @@ RC ExpressionBinder::bind_comparison_expression(
     return RC::INVALID_ARGUMENT;
   }
 
-  unique_ptr<Expression> &right = child_bound_expressions[0];
-  if (right.get() != right_expr.get()) {
-    right_expr.reset(right.release());
+  unique_ptr<Expression> &bound_right = child_bound_expressions[0];
+  if (bound_right.get() != right_expr.get()) {
+    right_expr.reset(bound_right.release());
+  }
+
+  Expression *left_ptr = left_expr.get();
+  Expression *right_ptr = right_expr.get();
+  if (left_ptr == nullptr || right_ptr == nullptr) {
+    LOG_WARN("left or right expression is null in comparison expression");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  bool is_left_numeric = (left_ptr->value_type() == AttrType::INTS || left_ptr->value_type() == AttrType::FLOATS);
+  bool is_right_numeric = (right_ptr->value_type() == AttrType::INTS || right_ptr->value_type() == AttrType::FLOATS);
+  bool is_left_string = (left_ptr->value_type() == AttrType::CHARS);
+  bool is_right_string = (right_ptr->value_type() == AttrType::CHARS);
+  bool is_mixed_compare = (is_left_numeric && is_right_string) || (is_left_string && is_right_numeric);
+
+  if (!is_mixed_compare && left_ptr->value_type() != right_ptr->value_type()) {
+    auto left_to_right_cost = DataType::type_instance(left_ptr->value_type())->cast_cost(right_ptr->value_type());
+    auto right_to_left_cost = DataType::type_instance(right_ptr->value_type())->cast_cost(left_ptr->value_type());
+    if (left_to_right_cost <= right_to_left_cost && left_to_right_cost != INT32_MAX) {
+      ExprType left_type = left_ptr->type();
+      auto cast_expr = make_unique<CastExpr>(std::move(left_expr), right_ptr->value_type());
+      if (left_type == ExprType::VALUE) {
+        Value left_val;
+        if (OB_FAIL(rc = cast_expr->try_get_value(left_val))) {
+          LOG_WARN("failed to get value from left child", strrc(rc));
+          return rc;
+        }
+        left_expr = make_unique<ValueExpr>(left_val);
+      } else {
+        left_expr = std::move(cast_expr);
+      }
+    } else if (right_to_left_cost < left_to_right_cost && right_to_left_cost != INT32_MAX) {
+      ExprType right_type = right_ptr->type();
+      auto cast_expr = make_unique<CastExpr>(std::move(right_expr), left_ptr->value_type());
+      if (right_type == ExprType::VALUE) {
+        Value right_val;
+        if (OB_FAIL(rc = cast_expr->try_get_value(right_val))) {
+          LOG_WARN("failed to get value from right child", strrc(rc));
+          return rc;
+        }
+        right_expr = make_unique<ValueExpr>(right_val);
+      } else {
+        right_expr = std::move(cast_expr);
+      }
+    } else {
+      LOG_WARN("unsupported cast from %s to %s", attr_type_to_string(left_ptr->value_type()), attr_type_to_string(right_ptr->value_type()));
+      return RC::UNSUPPORTED;
+    }
   }
 
   bound_expressions.emplace_back(std::move(expr));
