@@ -60,7 +60,7 @@ RC CliCommunicator::init(int fd, unique_ptr<Session> session, const string &addr
 RC CliCommunicator::read_event(SessionEvent *&event)
 {
   event                  = nullptr;
-  const char *prompt_str = "miniob > ";
+  const char *prompt_str = "\033[1;35mminiob > \033[0m";
   std::string command    = MiniobLineReader::instance().my_readline(prompt_str);
   if (command.empty()) {
     return RC::SUCCESS;

@@ -82,6 +82,22 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
     }
   }
 
+  unique_ptr<Expression> condition_expr;
+  if (select_sql.condition_expression) {
+    unique_ptr<Expression> condition = std::move(select_sql.condition_expression);
+    vector<unique_ptr<Expression>> bound_conditions;
+    RC rc = expression_binder.bind_expression(condition, bound_conditions);
+    if (OB_FAIL(rc)) {
+      LOG_INFO("bind condition expression failed. rc=%s", strrc(rc));
+      return rc;
+    }
+    if (bound_conditions.size() != 1) {
+      LOG_WARN("invalid condition expression size: %d", bound_conditions.size());
+      return RC::INVALID_ARGUMENT;
+    }
+    condition_expr = std::move(bound_conditions.front());
+  }
+
   Table *default_table = nullptr;
   if (tables.size() == 1) {
     default_table = tables[0];
@@ -89,12 +105,17 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
 
   // create filter statement in `where` statement
   FilterStmt *filter_stmt = nullptr;
-  RC          rc          = FilterStmt::create(db,
-      default_table,
-      &table_map,
-      select_sql.conditions.data(),
-      static_cast<int>(select_sql.conditions.size()),
-      filter_stmt);
+  RC          rc          = RC::SUCCESS;
+  if (condition_expr) {
+    rc = FilterStmt::create(db, default_table, &table_map, std::move(condition_expr), filter_stmt);
+  } else {
+    rc = FilterStmt::create(db,
+        default_table,
+        &table_map,
+        select_sql.conditions.data(),
+        static_cast<int>(select_sql.conditions.size()),
+        filter_stmt);
+  }
   if (rc != RC::SUCCESS) {
     LOG_WARN("cannot construct filter stmt");
     return rc;

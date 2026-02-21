@@ -4,6 +4,11 @@
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
+BROWN='\033[0;33m'     # 橙色/棕色
+BLUE='\033[0;34m'
+PURPLE='\033[0;35m'    # 紫色
+CYAN='\033[0;36m'      # 青色
+BOLD='\033[1m'
 NC='\033[0m' # No Color
 
 # 目标目录
@@ -14,15 +19,15 @@ START_DIR=$(pwd)
 
 # 打印带颜色的信息
 print_info() {
-    echo -e "${GREEN}[INFO]${NC} $1"
+    echo -e "${BOLD}${GREEN}[INFO] $1${NC}"
 }
 
 print_warn() {
-    echo -e "${YELLOW}[WARN]${NC} $1"
+    echo -e "${BOLD}${YELLOW}[WARN] $1${NC}"
 }
 
 print_error() {
-    echo -e "${RED}[ERROR]${NC} $1"
+    echo -e "${BOLD}${RED}[ERROR] $1${NC}"
 }
 
 # 步骤0: 确认当前目录是否正确
@@ -48,7 +53,7 @@ fi
 
 # 执行build.sh并捕获输出
 print_info "正在编译..."
-bash build.sh
+bash build.sh debug -DWITH_UNIT_TESTS=OFF --make -j4
 
 # 检查编译是否成功
 if [ $? -ne 0 ]; then
@@ -86,11 +91,11 @@ fi
 # 运行程序
 print_info "启动 observer 程序..."
 print_info "执行命令: ./bin/observer -f ../etc/observer.ini -P cli"
-echo "========================================"
+echo -e "${BLUE}========================================${NC}"
 print_info "observer 命令行已启动"
 print_info "你可以输入 SQL 语句进行查询"
 print_info "输入 'exit' 退出程序"
-echo "========================================"
+echo -e "${BLUE}========================================${NC}"
 echo ""
 
 ./bin/observer -f ../etc/observer.ini -P cli
@@ -100,11 +105,11 @@ EXIT_CODE=$?
 
 # 程序退出后的处理
 echo ""
-echo "----------------------------------------"
+echo -e "${BROWN}========================================${NC}"
 if [ $EXIT_CODE -eq 0 ]; then
     print_info "observer 程序正常退出"
 else
     print_warn "observer 程序退出，退出码: $EXIT_CODE"
 fi
-
+echo -e "${BROWN}========================================${NC}"
 exit $EXIT_CODE

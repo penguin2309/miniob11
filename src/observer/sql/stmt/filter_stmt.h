@@ -77,14 +77,19 @@ public:
 
 public:
   const vector<FilterUnit *> &filter_units() const { return filter_units_; }
+  Expression                 *expression() const { return expression_.get(); }
+  unique_ptr<Expression>      release_expression() { return std::move(expression_); }
 
 public:
   static RC create(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
       const ConditionSqlNode *conditions, int condition_num, FilterStmt *&stmt);
+  static RC create(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
+      unique_ptr<Expression> expr, FilterStmt *&stmt);
 
   static RC create_filter_unit(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
       const ConditionSqlNode &condition, FilterUnit *&filter_unit);
 
 private:
   vector<FilterUnit *> filter_units_;  // 默认当前都是AND关系
+  unique_ptr<Expression> expression_;
 };

@@ -21,7 +21,7 @@ See the Mulan PSL v2 for more details. */
 RC PredicatePushdownRewriter::rewrite(unique_ptr<LogicalOperator> &oper, bool &change_made)
 {
   RC rc = RC::SUCCESS;
-  return rc;
+  //printf("rewrite1\n");
   if (oper->type() != LogicalOperatorType::PREDICATE) {
     return rc;
   }
@@ -34,14 +34,13 @@ RC PredicatePushdownRewriter::rewrite(unique_ptr<LogicalOperator> &oper, bool &c
   if (child_oper->type() != LogicalOperatorType::TABLE_GET) {
     return rc;
   }
-
   auto table_get_oper = static_cast<TableGetLogicalOperator *>(child_oper.get());
 
   vector<unique_ptr<Expression>> &predicate_oper_exprs = oper->expressions();
   if (predicate_oper_exprs.size() != 1) {
     return rc;
   }
-
+  //printf("rewrite2\n");
   unique_ptr<Expression>             &predicate_expr = predicate_oper_exprs.front();
   vector<unique_ptr<Expression>> pushdown_exprs;
   rc = get_exprs_can_pushdown(predicate_expr, pushdown_exprs);
@@ -49,7 +48,7 @@ RC PredicatePushdownRewriter::rewrite(unique_ptr<LogicalOperator> &oper, bool &c
     LOG_WARN("failed to get exprs can pushdown. rc=%s", strrc(rc));
     return rc;
   }
-
+  //printf("rewrite3\n");
   if (!predicate_expr || is_empty_predicate(predicate_expr)) {
     // 所有的表达式都下推到了下层算子
     // 这个predicate operator其实就可以不要了。但是这里没办法删除，弄一个空的表达式吧
@@ -63,6 +62,7 @@ RC PredicatePushdownRewriter::rewrite(unique_ptr<LogicalOperator> &oper, bool &c
     change_made = true;
     table_get_oper->set_predicates(std::move(pushdown_exprs));
   }
+  //printf("rewrite4\n");
   return rc;
 }
 

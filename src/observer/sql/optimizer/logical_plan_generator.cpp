@@ -159,6 +159,18 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
 RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<LogicalOperator> &logical_operator)
 {
   RC                                  rc = RC::SUCCESS;
+  if (filter_stmt == nullptr) {
+    logical_operator.reset();
+    return RC::SUCCESS;
+  }
+  if (filter_stmt != nullptr && filter_stmt->expression() != nullptr) {
+    unique_ptr<Expression> predicate_expr = filter_stmt->release_expression();
+    unique_ptr<PredicateLogicalOperator> predicate_oper(
+        new PredicateLogicalOperator(std::move(predicate_expr)));
+    logical_operator = std::move(predicate_oper);
+    return RC::SUCCESS;
+  }
+
   vector<unique_ptr<Expression>> cmp_exprs;
   const vector<FilterUnit *>    &filter_units = filter_stmt->filter_units();
   for (const FilterUnit *filter_unit : filter_units) {

@@ -16,6 +16,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/log/log.h"
 #include "storage/table/table.h"
 #include "storage/db/db.h"
+#include "sql/parser/expression_binder.h"
 
 UpdateStmt::UpdateStmt(Table *table, const FieldMeta *field_meta, const Value &value, FilterStmt *filter_stmt)
     : table_(table), field_meta_(field_meta), value_(value), filter_stmt_(filter_stmt)
@@ -55,9 +56,35 @@ RC UpdateStmt::create(Db *db, const UpdateSqlNode &update, Stmt *&stmt)
 
   // create filter stmt
   FilterStmt *filter_stmt = nullptr;
-  if (!update.conditions.empty()) {
-    std::unordered_map<std::string, Table *> table_map;
-    table_map.emplace(table->name(), table);
+  std::unordered_map<std::string, Table *> table_map;
+  table_map.emplace(table->name(), table);
+
+  BinderContext binder_context;
+  binder_context.add_table(table);
+  ExpressionBinder expression_binder(binder_context);
+  unique_ptr<Expression> condition_expr;
+  if (update.condition_expression) {
+    unique_ptr<Expression> condition(update.condition_expression->copy());
+    vector<unique_ptr<Expression>> bound_conditions;
+    RC rc = expression_binder.bind_expression(condition, bound_conditions);
+    if (OB_FAIL(rc)) {
+      LOG_INFO("bind condition expression failed. rc=%s", strrc(rc));
+      return rc;
+    }
+    if (bound_conditions.size() != 1) {
+      LOG_WARN("invalid condition expression size: %d", bound_conditions.size());
+      return RC::INVALID_ARGUMENT;
+    }
+    condition_expr = std::move(bound_conditions.front());
+  }
+
+  if (condition_expr) {
+    RC rc = FilterStmt::create(db, table, &table_map, std::move(condition_expr), filter_stmt);
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to create filter stmt. rc=%d", rc);
+      return rc;
+    }
+  } else if (!update.conditions.empty()) {
     RC rc = FilterStmt::create(db, table, &table_map, update.conditions.data(), update.conditions.size(), filter_stmt);
     if (rc != RC::SUCCESS) {
       LOG_WARN("failed to create filter stmt. rc=%d", rc);

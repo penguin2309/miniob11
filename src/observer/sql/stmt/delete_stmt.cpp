@@ -17,6 +17,7 @@ See the Mulan PSL v2 for more details. */
 #include "sql/stmt/filter_stmt.h"
 #include "storage/db/db.h"
 #include "storage/table/table.h"
+#include "sql/parser/expression_binder.h"
 
 DeleteStmt::DeleteStmt(Table *table, FilterStmt *filter_stmt) : table_(table), filter_stmt_(filter_stmt) {}
 
@@ -46,9 +47,33 @@ RC DeleteStmt::create(Db *db, const DeleteSqlNode &delete_sql, Stmt *&stmt)
   unordered_map<string, Table *> table_map;
   table_map.insert(pair<string, Table *>(string(table_name), table));
 
+  BinderContext binder_context;
+  binder_context.add_table(table);
+  ExpressionBinder expression_binder(binder_context);
+  unique_ptr<Expression> condition_expr;
+  if (delete_sql.condition_expression) {
+    unique_ptr<Expression> condition(delete_sql.condition_expression->copy());
+    vector<unique_ptr<Expression>> bound_conditions;
+    RC rc = expression_binder.bind_expression(condition, bound_conditions);
+    if (OB_FAIL(rc)) {
+      LOG_INFO("bind condition expression failed. rc=%s", strrc(rc));
+      return rc;
+    }
+    if (bound_conditions.size() != 1) {
+      LOG_WARN("invalid condition expression size: %d", bound_conditions.size());
+      return RC::INVALID_ARGUMENT;
+    }
+    condition_expr = std::move(bound_conditions.front());
+  }
+
   FilterStmt *filter_stmt = nullptr;
-  RC          rc          = FilterStmt::create(
-      db, table, &table_map, delete_sql.conditions.data(), static_cast<int>(delete_sql.conditions.size()), filter_stmt);
+  RC          rc          = RC::SUCCESS;
+  if (condition_expr) {
+    rc = FilterStmt::create(db, table, &table_map, std::move(condition_expr), filter_stmt);
+  } else {
+    rc = FilterStmt::create(
+        db, table, &table_map, delete_sql.conditions.data(), static_cast<int>(delete_sql.conditions.size()), filter_stmt);
+  }
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to create filter statement. rc=%d:%s", rc, strrc(rc));
     return rc;

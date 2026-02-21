@@ -179,12 +179,12 @@ int Ini::load(const string &file_name)
     ifs.close();
 
     file_names_.insert(file_name);
-    cout << "Successfully load " << file_name << endl;
+    cout << "\033[1;36mSuccessfully load " << file_name << "\033[0m" << endl;
   } catch (...) {
     if (ifs.is_open()) {
       ifs.close();
     }
-    cerr << "Failed to load " << file_name << SYS_OUTPUT_ERROR << endl;
+    cerr << "\033[1;31mFailed to load " << file_name << SYS_OUTPUT_ERROR << "\033[0m" << endl;
     return -1;
   }
 

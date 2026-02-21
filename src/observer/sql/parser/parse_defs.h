@@ -75,6 +75,18 @@ struct ConditionSqlNode
   Value          right_value;    ///< right-hand side value if right_is_attr = FALSE
 };
 
+struct ConditionExprSqlNode
+{
+  ConditionSqlNode *condition = nullptr;
+  Expression       *expression = nullptr;
+};
+
+struct ConditionExprListSqlNode
+{
+  vector<ConditionSqlNode> conditions;
+  Expression              *expression = nullptr;
+};
+
 /**
  * @brief 描述一个select语句
  * @ingroup SQLParser
@@ -88,8 +100,9 @@ struct ConditionSqlNode
 
 struct FromSqlNode
 {
-  vector<string>           relations;
-  vector<ConditionSqlNode> conditions;
+  vector<string>                 relations;
+  vector<ConditionSqlNode>       conditions;
+  unique_ptr<Expression>         condition_expression;
 };
 
 struct SelectSqlNode
@@ -97,6 +110,7 @@ struct SelectSqlNode
   vector<unique_ptr<Expression>> expressions;  ///< 查询的表达式
   vector<string>                 relations;    ///< 查询的表
   vector<ConditionSqlNode>       conditions;   ///< 查询条件，使用AND串联起来多个条件
+  unique_ptr<Expression>         condition_expression;
   vector<unique_ptr<Expression>> group_by;     ///< group by clause
 };
 
@@ -128,6 +142,7 @@ struct DeleteSqlNode
 {
   string                   relation_name;  ///< Relation to delete from
   vector<ConditionSqlNode> conditions;
+  unique_ptr<Expression>   condition_expression;
 };
 
 /**
@@ -140,6 +155,7 @@ struct UpdateSqlNode
   string                   attribute_name;  ///< 更新的字段，仅支持一个字段
   Value                    value;           ///< 更新的值，仅支持一个字段
   vector<ConditionSqlNode> conditions;
+  unique_ptr<Expression>   condition_expression;
 };
 
 /**
@@ -152,6 +168,7 @@ struct AttrInfoSqlNode
   AttrType type;    ///< Type of attribute
   string   name;    ///< Attribute name
   size_t   length;  ///< Length of attribute
+  bool     nullable = true;
 };
 
 /**

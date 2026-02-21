@@ -50,6 +50,20 @@ RC FilterStmt::create(Db *db, Table *default_table, unordered_map<string, Table 
   return rc;
 }
 
+RC FilterStmt::create(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
+    unique_ptr<Expression> expr, FilterStmt *&stmt)
+{
+  stmt = nullptr;
+  if (expr == nullptr) {
+    return RC::SUCCESS;
+  }
+
+  FilterStmt *tmp_stmt = new FilterStmt();
+  tmp_stmt->expression_ = std::move(expr);
+  stmt = tmp_stmt;
+  return RC::SUCCESS;
+}
+
 RC get_table_and_field(Db *db, Table *default_table, unordered_map<string, Table *> *tables,
     const RelAttrSqlNode &attr, Table *&table, const FieldMeta *&field)
 {

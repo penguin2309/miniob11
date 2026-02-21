@@ -50,6 +50,59 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
   return expr;
 }
 
+Expression *create_comparison_expression(CompOp comp, Expression *left, Expression *right, const char *sql_string, YYLTYPE *llocp)
+{
+  Expression *expr = new ComparisonExpr(comp, unique_ptr<Expression>(left), unique_ptr<Expression>(right));
+  expr->set_name(token_name(sql_string, llocp));
+  return expr;
+}
+
+Expression *merge_conjunction(Expression *left, Expression *right)
+{
+  if (left == nullptr) {
+    return right;
+  }
+  if (right == nullptr) {
+    return left;
+  }
+  vector<unique_ptr<Expression>> children;
+  children.emplace_back(left);
+  children.emplace_back(right);
+  return new ConjunctionExpr(ConjunctionExpr::Type::AND, children);
+}
+
+ConditionSqlNode *try_build_simple_condition(Expression *left, Expression *right, CompOp comp)
+{
+  auto *condition = new ConditionSqlNode();
+  condition->comp = comp;
+
+  if (auto *left_field = dynamic_cast<UnboundFieldExpr *>(left)) {
+    condition->left_is_attr = 1;
+    condition->left_attr.relation_name = left_field->table_name();
+    condition->left_attr.attribute_name = left_field->field_name();
+  } else if (auto *left_value = dynamic_cast<ValueExpr *>(left)) {
+    condition->left_is_attr = 0;
+    condition->left_value = left_value->get_value();
+  } else {
+    delete condition;
+    return nullptr;
+  }
+
+  if (auto *right_field = dynamic_cast<UnboundFieldExpr *>(right)) {
+    condition->right_is_attr = 1;
+    condition->right_attr.relation_name = right_field->table_name();
+    condition->right_attr.attribute_name = right_field->field_name();
+  } else if (auto *right_value = dynamic_cast<ValueExpr *>(right)) {
+    condition->right_is_attr = 0;
+    condition->right_value = right_value->get_value();
+  } else {
+    delete condition;
+    return nullptr;
+  }
+
+  return condition;
+}
+
 %}
 
 %define api.pure full
@@ -100,6 +153,7 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
         FROM
         WHERE
         AND
+        NOT
         SET
         ON
         LOAD
@@ -120,11 +174,13 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
         LE
         GE
         NE
+        NULL_T
 
 /** union 中定义各种数据类型，真实生成的代码也是union类型，所以不能有非POD类型的数据 **/
 %union {
   ParsedSqlNode *                            sql_node;
-  ConditionSqlNode *                         condition;
+  ConditionExprSqlNode *                     condition;
+  ConditionExprListSqlNode *                 condition_list;
   Value *                                    value;
   enum CompOp                                comp;
   RelAttrSqlNode *                           rel_attr;
@@ -133,7 +189,6 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
   Expression *                               expression;
   vector<unique_ptr<Expression>> *           expression_list;
   vector<Value> *                            value_list;
-  vector<ConditionSqlNode> *                 condition_list;
   vector<RelAttrSqlNode> *                   rel_attr_list;
   vector<string> *                           key_list;
   FromSqlNode *                              from_node;
@@ -173,6 +228,7 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 %type <value_list>          value_list
 %type <condition_list>      where
 %type <condition_list>      condition_list
+%type <number>              nullable_opt
 %type <cstring>             storage_format
 %type <key_list>            primary_key
 %type <key_list>            attr_list
@@ -362,19 +418,35 @@ attr_def_list:
     ;
     
 attr_def:
-    ID type LBRACE number RBRACE 
+    ID type LBRACE number RBRACE nullable_opt
     {
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
       $$->name = $1;
       $$->length = $4;
+      $$->nullable = $6 != 0;
     }
-    | ID type
+    | ID type nullable_opt
     {
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
       $$->name = $1;
       $$->length = 4;
+      $$->nullable = $3 != 0;
+    }
+    ;
+nullable_opt:
+    /* empty */
+    {
+      $$ = 1;
+    }
+    | NULL_T
+    {
+      $$ = 1;
+    }
+    | NOT NULL_T
+    {
+      $$ = 0;
     }
     ;
 number:
@@ -451,6 +523,9 @@ value:
       $$ = new Value(tmp);
       free(tmp);
     }
+    | NULL_T {
+      $$ = new Value();
+    }
     ;
 storage_format:
     /* empty */
@@ -469,7 +544,8 @@ delete_stmt:    /*  delete 语句的语法解析树*/
       $$ = new ParsedSqlNode(SCF_DELETE);
       $$->deletion.relation_name = $3;
       if ($4 != nullptr) {
-        $$->deletion.conditions.swap(*$4);
+        $$->deletion.conditions.swap($4->conditions);
+        $$->deletion.condition_expression.reset($4->expression);
         delete $4;
       }
     }
@@ -482,7 +558,8 @@ update_stmt:      /*  update 语句的语法解析树*/
       $$->update.attribute_name = $4;
       $$->update.value = *$6;
       if ($7 != nullptr) {
-        $$->update.conditions.swap(*$7);
+        $$->update.conditions.swap($7->conditions);
+        $$->update.condition_expression.reset($7->expression);
         delete $7;
       }
       delete $6;
@@ -502,11 +579,15 @@ select_stmt:        /*  select 语句的语法解析树*/
         if (!$4->conditions.empty()) {
            $$->selection.conditions.insert($$->selection.conditions.end(), $4->conditions.begin(), $4->conditions.end());
         }
+        if ($4->condition_expression) {
+          $$->selection.condition_expression = std::move($4->condition_expression);
+        }
         delete $4;
       }
 
       if ($5 != nullptr) {
-        $$->selection.conditions.insert($$->selection.conditions.end(), $5->begin(), $5->end());
+        $$->selection.conditions.insert($$->selection.conditions.end(), $5->conditions.begin(), $5->conditions.end());
+        $$->selection.condition_expression.reset(merge_conjunction($$->selection.condition_expression.release(), $5->expression));
         delete $5;
       }
 
@@ -613,7 +694,8 @@ table_ref:
       $$ = $1;
       $$->relations.push_back($4);
       if ($6 != nullptr) {
-        $$->conditions.insert($$->conditions.end(), $6->begin(), $6->end());
+        $$->conditions.insert($$->conditions.end(), $6->conditions.begin(), $6->conditions.end());
+        $$->condition_expression.reset(merge_conjunction($$->condition_expression.release(), $6->expression));
         delete $6;
       }
     }
@@ -627,6 +709,7 @@ rel_list:
       $$ = $1;
       $$->relations.insert($$->relations.end(), $3->relations.begin(), $3->relations.end());
       $$->conditions.insert($$->conditions.end(), $3->conditions.begin(), $3->conditions.end());
+      $$->condition_expression.reset(merge_conjunction($$->condition_expression.release(), $3->condition_expression.release()));
       delete $3;
     }
     ;
@@ -646,68 +729,34 @@ condition_list:
       $$ = nullptr;
     }
     | condition {
-      $$ = new vector<ConditionSqlNode>;
-      $$->emplace_back(*$1);
+      $$ = new ConditionExprListSqlNode;
+      if ($1->condition != nullptr) {
+        $$->conditions.emplace_back(*$1->condition);
+      }
+      $$->expression = $1->expression;
+      delete $1->condition;
       delete $1;
     }
     | condition AND condition_list {
       if ($3 != nullptr) {
         $$ = $3;
       } else {
-        $$ = new vector<ConditionSqlNode>;
+        $$ = new ConditionExprListSqlNode;
       }
-      $$->emplace_back(*$1);
+      if ($1->condition != nullptr) {
+        $$->conditions.emplace_back(*$1->condition);
+      }
+      $$->expression = merge_conjunction($$->expression, $1->expression);
+      delete $1->condition;
       delete $1;
     }
     ;
 condition:
-    rel_attr comp_op value
+    expression comp_op expression
     {
-      $$ = new ConditionSqlNode;
-      $$->left_is_attr = 1;
-      $$->left_attr = *$1;
-      $$->right_is_attr = 0;
-      $$->right_value = *$3;
-      $$->comp = $2;
-
-      delete $1;
-      delete $3;
-    }
-    | value comp_op value 
-    {
-      $$ = new ConditionSqlNode;
-      $$->left_is_attr = 0;
-      $$->left_value = *$1;
-      $$->right_is_attr = 0;
-      $$->right_value = *$3;
-      $$->comp = $2;
-
-      delete $1;
-      delete $3;
-    }
-    | rel_attr comp_op rel_attr
-    {
-      $$ = new ConditionSqlNode;
-      $$->left_is_attr = 1;
-      $$->left_attr = *$1;
-      $$->right_is_attr = 1;
-      $$->right_attr = *$3;
-      $$->comp = $2;
-
-      delete $1;
-      delete $3;
-    }
-    | value comp_op rel_attr
-    {
-      $$ = new ConditionSqlNode;
-      $$->left_is_attr = 0;
-      $$->left_value = *$1;
-      $$->right_is_attr = 1;
-      $$->right_attr = *$3;
-      $$->comp = $2;
-
-      delete $1;
-      delete $3;
+      $$ = new ConditionExprSqlNode;
+      $$->expression = create_comparison_expression($2, $1, $3, sql_string, &@$);
+      $$->condition = try_build_simple_condition($1, $3, $2);
     }
     ;
 
