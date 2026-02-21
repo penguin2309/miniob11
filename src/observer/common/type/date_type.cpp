@@ -6,11 +6,57 @@
 #include <sstream>
 int DateType::compare(const Value &left, const Value &right) const
 {
-  ASSERT(left.attr_type() == AttrType::DATES && right.attr_type() == AttrType::DATES, "invalid type");
-  // date_type.cpp 第10行
+  // 获取要比较的两个值
+  Value left_val = left;
+  Value right_val = right;
+  
+  // 如果左边是字符串，尝试转换为日期
+  if (left.attr_type() == AttrType::CHARS) {
+    const char *str = left.get_string().c_str();
+    int y, m, d;
+    if (sscanf(str, "%d-%d-%d", &y, &m, &d) == 3) {
+      if (is_valid_date(y, m, d)) {
+        // 转换为日期
+        left_val.set_date(y, m, d);
+      } else {
+        // 无效日期，当作最小值处理
+        left_val.set_date(0, 1, 1);
+        LOG_WARN("invalid date string: %s", str);
+      }
+    } else {
+      // 无法解析，当作最小值处理
+      left_val.set_date(0, 1, 1);
+      LOG_WARN("cannot parse date from string: %s", str);
+    }
+  }
+  
+  // 如果右边是字符串，同样处理
+  if (right.attr_type() == AttrType::CHARS) {
+    const char *str = right.get_string().c_str();
+    int y, m, d;
+    if (sscanf(str, "%d-%d-%d", &y, &m, &d) == 3) {
+      if (is_valid_date(y, m, d)) {
+        right_val.set_date(y, m, d);
+      } else {
+        right_val.set_date(0, 1, 1);
+        LOG_WARN("invalid date string: %s", str);
+      }
+    } else {
+      right_val.set_date(0, 1, 1);
+      LOG_WARN("cannot parse date from string: %s", str);
+    }
+  }
+  
+  // 确保两边都是日期类型
+  ASSERT(left_val.attr_type() == AttrType::DATES && 
+         right_val.attr_type() == AttrType::DATES, 
+         "after conversion, left type=%d, right type=%d", 
+         left_val.attr_type(), right_val.attr_type());
+  
+  // 比较日期
   return common::compare_int(
-      const_cast<void*>(static_cast<const void*>(&left.value_.int_value_)),
-      const_cast<void*>(static_cast<const void*>(&right.value_.int_value_))
+      const_cast<void*>(static_cast<const void*>(&left_val.value_.int_value_)),
+      const_cast<void*>(static_cast<const void*>(&right_val.value_.int_value_))
   );
 }
 

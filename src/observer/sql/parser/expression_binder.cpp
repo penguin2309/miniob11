@@ -334,6 +334,11 @@ RC ExpressionBinder::bind_arithmetic_expression(
     left_expr.reset(left.release());
   }
 
+  if (right_expr == nullptr) {
+    bound_expressions.emplace_back(std::move(expr));
+    return RC::SUCCESS;
+  }
+
   child_bound_expressions.clear();
   rc = bind_expression(right_expr, child_bound_expressions);
   if (OB_FAIL(rc)) {
