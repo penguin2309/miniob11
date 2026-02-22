@@ -16,6 +16,7 @@ See the Mulan PSL v2 for more details. */
 
 #include "common/value.h"
 #include "common/sys/rc.h"
+#include <stdint.h>
 
 class Aggregator
 {
@@ -30,6 +31,38 @@ protected:
 };
 
 class SumAggregator : public Aggregator
+{
+public:
+  RC accumulate(const Value &value) override;
+  RC evaluate(Value &result) override;
+};
+
+class CountAggregator : public Aggregator
+{
+public:
+  RC accumulate(const Value &value) override;
+  RC evaluate(Value &result) override;
+};
+
+class AvgAggregator : public Aggregator
+{
+public:
+  RC accumulate(const Value &value) override;
+  RC evaluate(Value &result) override;
+
+private:
+  double  sum_   = 0.0;
+  int64_t count_ = 0;
+};
+
+class MaxAggregator : public Aggregator
+{
+public:
+  RC accumulate(const Value &value) override;
+  RC evaluate(Value &result) override;
+};
+
+class MinAggregator : public Aggregator
 {
 public:
   RC accumulate(const Value &value) override;
