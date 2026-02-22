@@ -244,6 +244,7 @@ ConditionSqlNode *try_build_simple_condition(Expression *left, Expression *right
 %type <condition_list>      condition_list
 %type <number>              nullable_opt
 %type <cstring>             storage_format
+%type <cstring>             alias_opt
 %type <key_list>            primary_key
 %type <key_list>            attr_list
 %type <from_node>           rel_list
@@ -595,6 +596,7 @@ select_stmt:        /*  select 语句的语法解析树*/
 
       if ($4 != nullptr) {
         $$->selection.relations.swap($4->relations);
+        $$->selection.relation_aliases.swap($4->relation_aliases);
         if (!$4->conditions.empty()) {
            $$->selection.conditions.insert($$->selection.conditions.end(), $4->conditions.begin(), $4->conditions.end());
         }
@@ -783,18 +785,43 @@ relation:
     }
     ;
 
+alias_opt:
+    /* empty */
+    {
+      $$ = nullptr;
+    }
+    | ID
+    {
+      $$ = $1;
+    }
+    | AS ID
+    {
+      $$ = $2;
+    }
+    ;
+
 table_ref:
-    relation {
+    relation alias_opt {
       $$ = new FromSqlNode();
       $$->relations.push_back($1);
+      if ($2 == nullptr) {
+        $$->relation_aliases.emplace_back();
+      } else {
+        $$->relation_aliases.push_back($2);
+      }
     }
-    | table_ref INNER JOIN relation ON condition_list {
+    | table_ref INNER JOIN relation alias_opt ON condition_list {
       $$ = $1;
       $$->relations.push_back($4);
-      if ($6 != nullptr) {
-        $$->conditions.insert($$->conditions.end(), $6->conditions.begin(), $6->conditions.end());
-        $$->condition_expression.reset(merge_conjunction($$->condition_expression.release(), $6->expression));
-        delete $6;
+      if ($5 == nullptr) {
+        $$->relation_aliases.emplace_back();
+      } else {
+        $$->relation_aliases.push_back($5);
+      }
+      if ($7 != nullptr) {
+        $$->conditions.insert($$->conditions.end(), $7->conditions.begin(), $7->conditions.end());
+        $$->condition_expression.reset(merge_conjunction($$->condition_expression.release(), $7->expression));
+        delete $7;
       }
     }
     ;
@@ -806,6 +833,7 @@ rel_list:
     | rel_list COMMA table_ref {
       $$ = $1;
       $$->relations.insert($$->relations.end(), $3->relations.begin(), $3->relations.end());
+      $$->relation_aliases.insert($$->relation_aliases.end(), $3->relation_aliases.begin(), $3->relation_aliases.end());
       $$->conditions.insert($$->conditions.end(), $3->conditions.begin(), $3->conditions.end());
       $$->condition_expression.reset(merge_conjunction($$->condition_expression.release(), $3->condition_expression.release()));
       delete $3;

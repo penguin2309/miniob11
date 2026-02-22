@@ -22,8 +22,24 @@ See the Mulan PSL v2 for more details. */
 
 using namespace common;
 
+void BinderContext::add_table(Table *table, const string &alias)
+{
+  query_tables_.push_back(table);
+  table_aliases_.push_back(alias);
+}
+
 Table *BinderContext::find_table(const char *table_name) const
 {
+  for (size_t i = 0; i < query_tables_.size(); i++) {
+    Table *table = query_tables_[i];
+    if (0 == strcasecmp(table_name, table->name())) {
+      return table;
+    }
+    const string &alias = table_aliases_[i];
+    if (!alias.empty() && 0 == strcasecmp(table_name, alias.c_str())) {
+      return table;
+    }
+  }
   auto pred = [table_name](Table *table) { return 0 == strcasecmp(table_name, table->name()); };
   auto iter = ranges::find_if(query_tables_, pred);
   if (iter == query_tables_.end()) {

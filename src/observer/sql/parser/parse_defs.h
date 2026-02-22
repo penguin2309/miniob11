@@ -101,6 +101,7 @@ struct ConditionExprListSqlNode
 struct FromSqlNode
 {
   vector<string>                 relations;
+  vector<string>                 relation_aliases;
   vector<ConditionSqlNode>       conditions;
   unique_ptr<Expression>         condition_expression;
 };
@@ -109,6 +110,7 @@ struct SelectSqlNode
 {
   vector<unique_ptr<Expression>> expressions;  ///< 查询的表达式
   vector<string>                 relations;    ///< 查询的表
+  vector<string>                 relation_aliases;
   vector<ConditionSqlNode>       conditions;   ///< 查询条件，使用AND串联起来多个条件
   unique_ptr<Expression>         condition_expression;
   vector<unique_ptr<Expression>> group_by;     ///< group by clause
