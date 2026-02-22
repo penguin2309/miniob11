@@ -64,6 +64,10 @@ RC ExpressionBinder::bind_expression(unique_ptr<Expression> &expr, vector<unique
       return bind_aggregate_expression(expr, bound_expressions);
     } break;
 
+    case ExprType::UNBOUND_FUNCTION: {
+      return bind_function_expression(expr, bound_expressions);
+    } break;
+
     case ExprType::FIELD: {
       return bind_field_expression(expr, bound_expressions);
     } break;
@@ -537,5 +541,80 @@ RC ExpressionBinder::bind_aggregate_expression(
   }
 
   bound_expressions.emplace_back(std::move(aggregate_expr));
+  return RC::SUCCESS;
+}
+
+RC ExpressionBinder::bind_function_expression(
+    unique_ptr<Expression> &expr, vector<unique_ptr<Expression>> &bound_expressions)
+{
+  if (nullptr == expr) {
+    return RC::SUCCESS;
+  }
+
+  auto unbound_function_expr = static_cast<UnboundFunctionExpr *>(expr.get());
+  const char *function_name = unbound_function_expr->function_name();
+  FunctionExpr::Type function_type;
+  RC rc = FunctionExpr::type_from_string(function_name, function_type);
+  if (OB_FAIL(rc)) {
+    LOG_WARN("invalid function name: %s", function_name);
+    return rc;
+  }
+
+  vector<unique_ptr<Expression>> args = std::move(unbound_function_expr->args());
+  vector<unique_ptr<Expression>> bound_args;
+
+  for (auto &arg : args) {
+    rc = bind_expression(arg, bound_args);
+    if (OB_FAIL(rc)) {
+      return rc;
+    }
+  }
+
+  if (bound_args.size() != args.size()) {
+    LOG_WARN("invalid children number of function expression: %d", bound_args.size());
+    return RC::INVALID_ARGUMENT;
+  }
+
+  if (function_type == FunctionExpr::Type::LENGTH) {
+    if (bound_args.size() != 1) {
+      LOG_WARN("invalid argument number for length: %d", bound_args.size());
+      return RC::INVALID_ARGUMENT;
+    }
+    if (bound_args[0]->value_type() != AttrType::CHARS) {
+      LOG_WARN("invalid argument type for length: %d", static_cast<int>(bound_args[0]->value_type()));
+      return RC::INVALID_ARGUMENT;
+    }
+  } else if (function_type == FunctionExpr::Type::ROUND) {
+    if (bound_args.size() != 1 && bound_args.size() != 2) {
+      LOG_WARN("invalid argument number for round: %d", bound_args.size());
+      return RC::INVALID_ARGUMENT;
+    }
+    if (bound_args[0]->value_type() != AttrType::FLOATS) {
+      LOG_WARN("invalid argument type for round: %d", static_cast<int>(bound_args[0]->value_type()));
+      return RC::INVALID_ARGUMENT;
+    }
+    if (bound_args.size() == 2 && bound_args[1]->value_type() != AttrType::INTS) {
+      LOG_WARN("invalid argument type for round scale: %d", static_cast<int>(bound_args[1]->value_type()));
+      return RC::INVALID_ARGUMENT;
+    }
+  } else if (function_type == FunctionExpr::Type::DATE_FORMAT) {
+    if (bound_args.size() != 2) {
+      LOG_WARN("invalid argument number for date_format: %d", bound_args.size());
+      return RC::INVALID_ARGUMENT;
+    }
+    AttrType date_type = bound_args[0]->value_type();
+    if (date_type != AttrType::DATES && date_type != AttrType::CHARS) {
+      LOG_WARN("invalid argument type for date_format date: %d", static_cast<int>(date_type));
+      return RC::INVALID_ARGUMENT;
+    }
+    if (bound_args[1]->value_type() != AttrType::CHARS) {
+      LOG_WARN("invalid argument type for date_format format: %d", static_cast<int>(bound_args[1]->value_type()));
+      return RC::INVALID_ARGUMENT;
+    }
+  }
+  //printf("I am here in bind_function_expression\n");
+  auto function_expr = make_unique<FunctionExpr>(function_type, std::move(bound_args));
+  function_expr->set_name(unbound_function_expr->name());
+  bound_expressions.emplace_back(std::move(function_expr));
   return RC::SUCCESS;
 }

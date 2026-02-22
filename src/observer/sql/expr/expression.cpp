@@ -15,6 +15,12 @@ See the Mulan PSL v2 for more details. */
 #include "sql/expr/expression.h"
 #include "sql/expr/tuple.h"
 #include "sql/expr/arithmetic_operator.hpp"
+#include "common/type/date_type.h"
+
+#include <cmath>
+#include <cstring>
+#include <iomanip>
+#include <sstream>
 
 using namespace std;
 
@@ -576,6 +582,11 @@ UnboundAggregateExpr::UnboundAggregateExpr(const char *aggregate_name, unique_pt
 {}
 
 ////////////////////////////////////////////////////////////////////////////////
+UnboundFunctionExpr::UnboundFunctionExpr(const char *function_name, vector<unique_ptr<Expression>> &&args)
+    : function_name_(function_name), args_(std::move(args))
+{}
+
+////////////////////////////////////////////////////////////////////////////////
 AggregateExpr::AggregateExpr(Type type, Expression *child) : aggregate_type_(type), child_(child) {}
 
 AggregateExpr::AggregateExpr(Type type, unique_ptr<Expression> child) : aggregate_type_(type), child_(std::move(child))
@@ -641,6 +652,11 @@ RC AggregateExpr::get_value(const Tuple &tuple, Value &value) const
   return tuple.find_cell(TupleCellSpec(name()), value);
 }
 
+RC AggregateExpr::try_get_value(Value &value) const
+{
+  return RC::UNIMPLEMENTED;
+}
+
 RC AggregateExpr::type_from_string(const char *type_str, AggregateExpr::Type &type)
 {
   RC rc = RC::SUCCESS;
@@ -654,6 +670,439 @@ RC AggregateExpr::type_from_string(const char *type_str, AggregateExpr::Type &ty
     type = Type::MAX;
   } else if (0 == strcasecmp(type_str, "min")) {
     type = Type::MIN;
+  } else {
+    rc = RC::INVALID_ARGUMENT;
+  }
+  return rc;
+}
+
+bool FunctionExpr::equal(const Expression &other) const
+{
+  if (this == &other) {
+    return true;
+  }
+  if (other.type() != type()) {
+    return false;
+  }
+  const FunctionExpr &other_func_expr = static_cast<const FunctionExpr &>(other);
+  if (function_type_ != other_func_expr.function_type_) {
+    return false;
+  }
+  if (args_.size() != other_func_expr.args_.size()) {
+    return false;
+  }
+  for (size_t i = 0; i < args_.size(); ++i) {
+    if (!args_[i]->equal(*other_func_expr.args_[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static RC format_date_value(const Value &date_val, const Value &fmt_val, string &result)
+{
+  //printf("I am here in format_date_value\n");
+  if (fmt_val.attr_type() != AttrType::CHARS) {
+    return RC::INVALID_ARGUMENT;
+  }
+  int year = 0;
+  int month = 0;
+  int day = 0;
+  if (date_val.attr_type() == AttrType::DATES) {
+    year = date_val.get_date_year();
+    month = date_val.get_date_month();
+    day = date_val.get_date_day();
+  } else if (date_val.attr_type() == AttrType::CHARS) {
+    const string date_str = date_val.get_string();
+    if (sscanf(date_str.c_str(), "%d-%d-%d", &year, &month, &day) != 3 ||
+        !DateType::is_valid_date(year, month, day)) {
+      return RC::INVALID_ARGUMENT;
+    }
+  } else {
+    return RC::INVALID_ARGUMENT;
+  }
+
+  const string fmt = fmt_val.get_string();
+  static const char *month_names[] = {"January",
+                                      "February",
+                                      "March",
+                                      "April",
+                                      "May",
+                                      "June",
+                                      "July",
+                                      "August",
+                                      "September",
+                                      "October",
+                                      "November",
+                                      "December"};
+
+  auto two_digits = [](int v) {
+    std::ostringstream ss;
+    ss << std::setw(2) << std::setfill('0') << v;
+    return ss.str();
+  };
+  auto four_digits = [](int v) {
+    std::ostringstream ss;
+    ss << std::setw(4) << std::setfill('0') << v;
+    return ss.str();
+  };
+  auto day_suffix = [](int d) {
+    int mod100 = d % 100;
+    if (mod100 >= 11 && mod100 <= 13) {
+      return string("th");
+    }
+    switch (d % 10) {
+      case 1: return string("st");
+      case 2: return string("nd");
+      case 3: return string("rd");
+      default: return string("th");
+    }
+  };
+
+  result.clear();
+  result.reserve(fmt.size() + 16);
+  for (size_t i = 0; i < fmt.size(); ++i) {
+    if (fmt[i] == '%' && i + 1 < fmt.size()) {
+      char spec = fmt[i + 1];
+      switch (spec) {
+        case 'Y': result += four_digits(year); break;
+        case 'y': result += two_digits(year % 100); break;
+        case 'm': result += two_digits(month); break;
+        case 'd': result += two_digits(day); break;
+        case 'D': result += std::to_string(day) + day_suffix(day); break;
+        case 'M':
+          if (month >= 1 && month <= 12) {
+            result += month_names[month - 1];
+          }
+          break;
+        default: result.push_back(spec); break;
+      }
+      ++i;
+    } else {
+      result.push_back(fmt[i]);
+    }
+  }
+  return RC::SUCCESS;
+}
+
+static float round_with_scale(float value, int scale)
+{
+  //printf("I am here value = %f, scale = %d\n", value, scale);
+  double epsilon = 1e-3;//处理浮点数误差
+  double factor = std::pow(10.0, std::abs(scale));
+  
+  if (scale >= 0) {
+    double result = std::round(static_cast<double>(value) * factor + epsilon) / factor;
+    return static_cast<float>(result);
+  } else {
+    double result = std::round(static_cast<double>(value) / factor + epsilon) * factor;
+    return static_cast<float>(result);
+  }
+}
+
+RC FunctionExpr::get_value(const Tuple &tuple, Value &value) const
+{
+  vector<Value> arg_values;
+  arg_values.resize(args_.size());
+  for (size_t i = 0; i < args_.size(); ++i) {
+    RC rc = args_[i]->get_value(tuple, arg_values[i]);
+    if (rc != RC::SUCCESS) {
+      return rc;
+    }
+  }
+
+  auto is_null_arg = [&]() {
+    for (const auto &arg : arg_values) {
+      if (arg.is_null()) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  if (is_null_arg()) {
+    value.set_null(value_type());
+    return RC::SUCCESS;
+  }
+
+  if (function_type_ == Type::LENGTH) {
+    if (arg_values.size() != 1) {
+      return RC::INVALID_ARGUMENT;
+    }
+    const Value &arg = arg_values[0];
+    if (arg.attr_type() != AttrType::CHARS) {
+      return RC::INVALID_ARGUMENT;
+    }
+    const char *data = arg.data();
+    int         len  = data == nullptr ? 0 : static_cast<int>(strnlen(data, arg.length()));
+    value.set_int(len);
+    return RC::SUCCESS;
+  }
+
+  if (function_type_ == Type::ROUND) {
+    if (arg_values.size() != 1 && arg_values.size() != 2) {
+      return RC::INVALID_ARGUMENT;
+    }
+    const Value &arg = arg_values[0];
+    if (arg.attr_type() != AttrType::FLOATS) {
+      return RC::INVALID_ARGUMENT;
+    }
+    int scale = 0;
+    if (arg_values.size() == 2) {
+      if (arg_values[1].attr_type() != AttrType::INTS) {
+        return RC::INVALID_ARGUMENT;
+      }
+      scale = arg_values[1].get_int();
+    }
+    float rounded = round_with_scale(arg.get_float(), scale);
+    value.set_float(rounded);
+    return RC::SUCCESS;
+  }
+
+  if (function_type_ == Type::DATE_FORMAT) {
+    //printf("I am here\n");
+    if (arg_values.size() != 2) {
+      return RC::INVALID_ARGUMENT;
+    }
+    const Value &date_val = arg_values[0];
+    if (date_val.attr_type() != AttrType::DATES) {
+      //return RC::INVALID_ARGUMENT;
+      //printf("date_val.attr_type() = %d\n", static_cast<int>(date_val.attr_type()));
+    }
+    const Value &fmt_val  = arg_values[1];
+    string result;
+    RC rc = format_date_value(date_val, fmt_val, result);
+    if (rc != RC::SUCCESS) {
+      return rc;
+    }
+    value.set_string(result.c_str());
+    return RC::SUCCESS;
+  }
+
+  return RC::UNIMPLEMENTED;
+}
+
+RC FunctionExpr::try_get_value(Value &value) const
+{
+  vector<Value> arg_values;
+  arg_values.resize(args_.size());
+  for (size_t i = 0; i < args_.size(); ++i) {
+    RC rc = args_[i]->try_get_value(arg_values[i]);
+    if (rc != RC::SUCCESS) {
+      return rc;
+    }
+  }
+
+  auto is_null_arg = [&]() {
+    for (const auto &arg : arg_values) {
+      if (arg.is_null()) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  if (is_null_arg()) {
+    value.set_null(value_type());
+    return RC::SUCCESS;
+  }
+
+  if (function_type_ == Type::LENGTH) {
+    if (arg_values.size() != 1) {
+      return RC::INVALID_ARGUMENT;
+    }
+    const Value &arg = arg_values[0];
+    if (arg.attr_type() != AttrType::CHARS) {
+      return RC::INVALID_ARGUMENT;
+    }
+    const char *data = arg.data();
+    int         len  = data == nullptr ? 0 : static_cast<int>(strnlen(data, arg.length()));
+    value.set_int(len);
+    return RC::SUCCESS;
+  }
+
+  if (function_type_ == Type::ROUND) {
+    if (arg_values.size() != 1 && arg_values.size() != 2) {
+      return RC::INVALID_ARGUMENT;
+    }
+    const Value &arg = arg_values[0];
+    if (arg.attr_type() != AttrType::FLOATS) {
+      return RC::INVALID_ARGUMENT;
+    }
+    int scale = 0;
+    if (arg_values.size() == 2) {
+      if (arg_values[1].attr_type() != AttrType::INTS) {
+        return RC::INVALID_ARGUMENT;
+      }
+      scale = arg_values[1].get_int();
+    }
+    float rounded = round_with_scale(arg.get_float(), scale);
+    value.set_float(rounded);
+    return RC::SUCCESS;
+  }
+
+  if (function_type_ == Type::DATE_FORMAT) {
+    //printf("I am here in DATE_FORMAT\n");
+    if (arg_values.size() != 2) {
+      return RC::INVALID_ARGUMENT;
+    }
+    const Value &date_val = arg_values[0];
+    const Value &fmt_val  = arg_values[1];
+    string result;
+    RC rc = format_date_value(date_val, fmt_val, result);
+    if (rc != RC::SUCCESS) {
+      return rc;
+    }
+    value.set_string(result.c_str());
+    return RC::SUCCESS;
+  }
+
+  return RC::UNIMPLEMENTED;
+}
+
+RC FunctionExpr::get_column(Chunk &chunk, Column &column)
+{
+  vector<Column> arg_columns;
+  arg_columns.reserve(args_.size());
+  for (auto &arg : args_) {
+    Column arg_col;
+    RC     rc = arg->get_column(chunk, arg_col);
+    if (rc != RC::SUCCESS) {
+      return rc;
+    }
+    arg_columns.emplace_back(std::move(arg_col));
+  }
+
+  int rows = chunk.rows();
+  if (rows == 0 && !arg_columns.empty()) {
+    rows = arg_columns[0].count();
+  }
+
+  if (function_type_ == Type::LENGTH) {
+    if (arg_columns.size() != 1) {
+      return RC::INVALID_ARGUMENT;
+    }
+    column.init(AttrType::INTS, sizeof(int), rows);
+  } else if (function_type_ == Type::ROUND) {
+    if (arg_columns.size() != 1 && arg_columns.size() != 2) {
+      return RC::INVALID_ARGUMENT;
+    }
+    column.init(AttrType::FLOATS, sizeof(float), rows);
+  } else if (function_type_ == Type::DATE_FORMAT) {
+    if (arg_columns.size() != 2) {
+      return RC::INVALID_ARGUMENT;
+    }
+  }
+
+  vector<string> string_results;
+  if (function_type_ == Type::DATE_FORMAT) {
+    string_results.reserve(rows);
+  }
+
+  for (int i = 0; i < rows; ++i) {
+    vector<Value> arg_values;
+    arg_values.reserve(arg_columns.size());
+    for (auto &col : arg_columns) {
+      arg_values.emplace_back(col.get_value(i));
+    }
+    Value result;
+    RC rc = RC::SUCCESS;
+    if (function_type_ == Type::LENGTH) {
+      const Value &arg = arg_values[0];
+      if (arg.is_null()) {
+        result.set_null(AttrType::INTS);
+      } else if (arg.attr_type() != AttrType::CHARS) {
+        return RC::INVALID_ARGUMENT;
+      } else {
+        const char *data = arg.data();
+        int         len  = data == nullptr ? 0 : static_cast<int>(strnlen(data, arg.length()));
+        result.set_int(len);
+      }
+    } else if (function_type_ == Type::ROUND) {
+      const Value &arg = arg_values[0];
+      if (arg.is_null()) {
+        result.set_null(AttrType::FLOATS);
+      } else if (arg.attr_type() != AttrType::FLOATS) {
+        return RC::INVALID_ARGUMENT;
+      } else {
+        int scale = 0;
+        if (arg_values.size() == 2) {
+          const Value &scale_val = arg_values[1];
+          if (scale_val.is_null()) {
+            result.set_null(AttrType::FLOATS);
+          } else {
+            if (scale_val.attr_type() != AttrType::INTS) {
+              return RC::INVALID_ARGUMENT;
+            }
+            scale = scale_val.get_int();
+            float rounded = round_with_scale(arg.get_float(), scale);
+            result.set_float(rounded);
+          }
+        } else {
+          float rounded = round_with_scale(arg.get_float(), scale);
+          result.set_float(rounded);
+        }
+      }
+    } else if (function_type_ == Type::DATE_FORMAT) {
+      if (arg_values[0].is_null() || arg_values[1].is_null()) {
+        result.set_null(AttrType::CHARS);
+      } else {
+        string formatted;
+        rc = format_date_value(arg_values[0], arg_values[1], formatted);
+        if (rc != RC::SUCCESS) {
+          return rc;
+        }
+        result.set_string(formatted.c_str());
+      }
+      if (rc != RC::SUCCESS) {
+        return rc;
+      }
+    }
+
+    if (function_type_ == Type::DATE_FORMAT) {
+      if (result.is_null()) {
+        string_results.emplace_back("");
+      } else {
+        string_results.emplace_back(result.get_string());
+      }
+    } else {
+      rc = column.append_value(result);
+      if (rc != RC::SUCCESS) {
+        return rc;
+      }
+    }
+  }
+
+  if (function_type_ == Type::DATE_FORMAT) {
+    size_t max_len = 1;
+    for (const auto &s : string_results) {
+      if (s.size() > max_len) {
+        max_len = s.size();
+      }
+    }
+    column.init(AttrType::CHARS, static_cast<int>(max_len), rows);
+    for (const auto &s : string_results) {
+      Value val;
+      val.set_string(s.c_str(), static_cast<int>(s.size()));
+      RC rc = column.append_value(val);
+      if (rc != RC::SUCCESS) {
+        return rc;
+      }
+    }
+  }
+
+  return RC::SUCCESS;
+}
+
+RC FunctionExpr::type_from_string(const char *type_str, FunctionExpr::Type &type)
+{
+  RC rc = RC::SUCCESS;
+  if (0 == strcasecmp(type_str, "length")) {
+    type = Type::LENGTH;
+  } else if (0 == strcasecmp(type_str, "round")) {
+    type = Type::ROUND;
+  } else if (0 == strcasecmp(type_str, "date_format")) {
+    type = Type::DATE_FORMAT;
   } else {
     rc = RC::INVALID_ARGUMENT;
   }

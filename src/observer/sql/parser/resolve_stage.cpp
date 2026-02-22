@@ -13,9 +13,7 @@ See the Mulan PSL v2 for more details. */
 //
 
 #include <string.h>
-
 #include "resolve_stage.h"
-
 #include "common/conf/ini.h"
 #include "common/io/io.h"
 #include "common/lang/string.h"

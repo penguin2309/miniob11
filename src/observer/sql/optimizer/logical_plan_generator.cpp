@@ -95,6 +95,26 @@ RC LogicalPlanGenerator::create_plan(CalcStmt *calc_stmt, unique_ptr<LogicalOper
 
 RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<LogicalOperator> &logical_operator)
 {
+  const vector<Table *> &tables = select_stmt->tables();
+  if (tables.empty()) {
+    unique_ptr<LogicalOperator> base_oper(new CalcLogicalOperator(std::move(select_stmt->query_expressions())));
+    unique_ptr<LogicalOperator> predicate_oper;
+
+    RC rc = create_plan(select_stmt->filter_stmt(), predicate_oper);
+    if (OB_FAIL(rc)) {
+      LOG_WARN("failed to create predicate logical plan. rc=%s", strrc(rc));
+      return rc;
+    }
+
+    if (predicate_oper) {
+      predicate_oper->add_child(std::move(base_oper));
+      logical_operator = std::move(predicate_oper);
+    } else {
+      logical_operator = std::move(base_oper);
+    }
+    return RC::SUCCESS;
+  }
+
   unique_ptr<LogicalOperator> *last_oper = nullptr;
 
   unique_ptr<LogicalOperator> table_oper(nullptr);
@@ -107,7 +127,6 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
     return rc;
   }
 
-  const vector<Table *> &tables = select_stmt->tables();
   for (Table *table : tables) {
 
     unique_ptr<LogicalOperator> table_get_oper(new TableGetLogicalOperator(table, ReadWriteMode::READ_ONLY));

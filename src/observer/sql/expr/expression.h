@@ -39,6 +39,7 @@ enum class ExprType
   STAR,                 ///< 星号，表示所有字段
   UNBOUND_FIELD,        ///< 未绑定的字段，需要在resolver阶段解析为FieldExpr
   UNBOUND_AGGREGATION,  ///< 未绑定的聚合函数，需要在resolver阶段解析为AggregateExpr
+  UNBOUND_FUNCTION,     ///< 未绑定的函数，需要在resolver阶段解析为FunctionExpr
 
   FIELD,        ///< 字段。在实际执行时，根据行数据内容提取对应字段的值
   VALUE,        ///< 常量值
@@ -47,6 +48,7 @@ enum class ExprType
   CONJUNCTION,  ///< 多个表达式使用同一种关系(AND或OR)来联结
   ARITHMETIC,   ///< 算术运算
   AGGREGATION,  ///< 聚合运算
+  FUNCTION,     ///< 函数运算
 };
 
 /**
@@ -415,10 +417,9 @@ public:
   int value_length() const override { return std::max(left_->value_length(), right_ ? right_->value_length() : 0); };
 
   RC get_value(const Tuple &tuple, Value &value) const override;
+  RC try_get_value(Value &value) const override;
 
   RC get_column(Chunk &chunk, Column &column) override;
-
-  RC try_get_value(Value &value) const override;
 
   Type arithmetic_type() const { return arithmetic_type_; }
 
@@ -463,6 +464,37 @@ public:
 private:
   string                 aggregate_name_;
   unique_ptr<Expression> child_;
+};
+
+class UnboundFunctionExpr : public Expression
+{
+public:
+  UnboundFunctionExpr(const char *function_name, vector<unique_ptr<Expression>> &&args);
+  virtual ~UnboundFunctionExpr() = default;
+
+  ExprType type() const override { return ExprType::UNBOUND_FUNCTION; }
+
+  unique_ptr<Expression> copy() const override
+  {
+    vector<unique_ptr<Expression>> copied_args;
+    copied_args.reserve(args_.size());
+    for (const auto &arg : args_) {
+      copied_args.emplace_back(arg->copy());
+    }
+    return make_unique<UnboundFunctionExpr>(function_name_.c_str(), std::move(copied_args));
+  }
+
+  const char *function_name() const { return function_name_.c_str(); }
+
+  vector<unique_ptr<Expression>> &args() { return args_; }
+  const vector<unique_ptr<Expression>> &args() const { return args_; }
+
+  RC       get_value(const Tuple &tuple, Value &value) const override { return RC::INTERNAL; }
+  AttrType value_type() const override { return AttrType::UNDEFINED; }
+
+private:
+  string                        function_name_;
+  vector<unique_ptr<Expression>> args_;
 };
 
 class AggregateExpr : public Expression
@@ -510,6 +542,7 @@ public:
   }
 
   RC get_value(const Tuple &tuple, Value &value) const override;
+  RC try_get_value(Value &value) const override;
 
   RC get_column(Chunk &chunk, Column &column) override;
 
@@ -527,4 +560,75 @@ public:
 private:
   Type                   aggregate_type_;
   unique_ptr<Expression> child_;
+};
+
+class FunctionExpr : public Expression
+{
+public:
+  enum class Type
+  {
+    LENGTH,
+    ROUND,
+    DATE_FORMAT
+  };
+public:
+  FunctionExpr(Type type, vector<unique_ptr<Expression>> &&args)
+      : function_type_(type), args_(std::move(args)) {}
+  virtual ~FunctionExpr() = default;
+
+  bool equal(const Expression &other) const override;
+
+  unique_ptr<Expression> copy() const override
+  {
+    vector<unique_ptr<Expression>> copied_args;
+    copied_args.reserve(args_.size());
+    for (const auto &arg : args_) {
+      copied_args.emplace_back(arg->copy());
+    }
+    return make_unique<FunctionExpr>(function_type_, std::move(copied_args));
+  }
+
+  ExprType type() const override { return ExprType::FUNCTION; }
+
+  AttrType value_type() const override
+  {
+    if (function_type_ == Type::LENGTH) {
+      return AttrType::INTS;
+    } else if (function_type_ == Type::ROUND) {
+      return AttrType::FLOATS;
+    } else if (function_type_ == Type::DATE_FORMAT) {
+      return AttrType::CHARS;
+    } else {
+      return AttrType::UNDEFINED;
+    }
+  }
+  int value_length() const override
+  {
+    if (function_type_ == Type::LENGTH) {
+      return sizeof(int);
+    } else if (function_type_ == Type::ROUND) {
+      return sizeof(float);
+    } else if (function_type_ == Type::DATE_FORMAT) {
+      return -1;
+    } else {
+      return -1;
+    }
+  }
+
+  RC get_value(const Tuple &tuple, Value &value) const override;
+  RC try_get_value(Value &value) const override;
+
+  RC get_column(Chunk &chunk, Column &column) override;
+
+  Type function_type() const { return function_type_; }
+
+  vector<unique_ptr<Expression>> &args() { return args_; }
+  const vector<unique_ptr<Expression>> &args() const { return args_; }
+
+public:
+  static RC type_from_string(const char *type_str, Type &type);
+
+private:
+  Type                           function_type_;
+  vector<unique_ptr<Expression>> args_;
 };

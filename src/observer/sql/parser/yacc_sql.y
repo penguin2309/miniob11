@@ -50,6 +50,16 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
   return expr;
 }
 
+UnboundFunctionExpr *create_function_expression(const char *function_name,
+                                                vector<unique_ptr<Expression>> &&args,
+                                                const char *sql_string,
+                                                YYLTYPE *llocp)
+{
+  UnboundFunctionExpr *expr = new UnboundFunctionExpr(function_name, std::move(args));
+  expr->set_name(token_name(sql_string, llocp));
+  return expr;
+}
+
 Expression *create_comparison_expression(CompOp comp, Expression *left, Expression *right, const char *sql_string, YYLTYPE *llocp)
 {
   Expression *expr = new ComparisonExpr(comp, unique_ptr<Expression>(left), unique_ptr<Expression>(right));
@@ -168,6 +178,9 @@ ConditionSqlNode *try_build_simple_condition(Expression *left, Expression *right
         FIELDS
         TERMINATED
         ENCLOSED
+        ROUND
+        LENGTH
+        DATE_FORMAT
         EQ
         LT
         GT
@@ -236,6 +249,7 @@ ConditionSqlNode *try_build_simple_condition(Expression *left, Expression *right
 %type <from_node>           table_ref
 %type <expression>          expression
 %type <expression>          aggregate_expression
+%type <expression>          function_expression
 %type <expression_list>     expression_list
 %type <expression_list>     group_by
 %type <cstring>             fields_terminated_by
@@ -598,6 +612,25 @@ select_stmt:        /*  select 语句的语法解析树*/
         delete $6;
       }
     }
+    | SELECT expression_list where group_by
+    {
+      $$ = new ParsedSqlNode(SCF_SELECT);
+      if ($2 != nullptr) {
+        $$->selection.expressions.swap(*$2);
+        delete $2;
+      }
+
+      if ($3 != nullptr) {
+        $$->selection.conditions.insert($$->selection.conditions.end(), $3->conditions.begin(), $3->conditions.end());
+        $$->selection.condition_expression.reset(merge_conjunction($$->selection.condition_expression.release(), $3->expression));
+        delete $3;
+      }
+
+      if ($4 != nullptr) {
+        $$->selection.group_by.swap(*$4);
+        delete $4;
+      }
+    }
     ;
 calc_stmt:
     CALC expression_list
@@ -658,8 +691,36 @@ expression:
       $$->set_name(token_name(sql_string, &@$));
       delete $1;
     }
+    | function_expression {
+      $$ = $1;
+    }
     | aggregate_expression {
       $$ = $1;
+    }
+    ;
+
+function_expression:
+    LENGTH LBRACE expression RBRACE {
+      vector<unique_ptr<Expression>> args;
+      args.emplace_back($3);
+      $$ = create_function_expression("length", std::move(args), sql_string, &@$);
+    }
+    | ROUND LBRACE expression RBRACE {
+      vector<unique_ptr<Expression>> args;
+      args.emplace_back($3);
+      $$ = create_function_expression("round", std::move(args), sql_string, &@$);
+    }
+    | ROUND LBRACE expression COMMA expression RBRACE {
+      vector<unique_ptr<Expression>> args;
+      args.emplace_back($3);
+      args.emplace_back($5);
+      $$ = create_function_expression("round", std::move(args), sql_string, &@$);
+    }
+    | DATE_FORMAT LBRACE expression COMMA expression RBRACE {
+      vector<unique_ptr<Expression>> args;
+      args.emplace_back($3);
+      args.emplace_back($5);
+      $$ = create_function_expression("date_format", std::move(args), sql_string, &@$);
     }
     ;
 
