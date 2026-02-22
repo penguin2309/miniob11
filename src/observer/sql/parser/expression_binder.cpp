@@ -290,7 +290,35 @@ RC ExpressionBinder::bind_comparison_expression(
   bool is_right_string = (right_ptr->value_type() == AttrType::CHARS);
   bool is_mixed_compare = (is_left_numeric && is_right_string) || (is_left_string && is_right_numeric);
 
-  if (!is_mixed_compare && left_ptr->value_type() != right_ptr->value_type()) {
+  if (is_left_numeric && is_right_numeric && left_ptr->value_type() != right_ptr->value_type()) {
+    if (left_ptr->value_type() == AttrType::INTS && right_ptr->value_type() == AttrType::FLOATS) {
+      ExprType left_type = left_ptr->type();
+      auto cast_expr = make_unique<CastExpr>(std::move(left_expr), AttrType::FLOATS);
+      if (left_type == ExprType::VALUE) {
+        Value left_val;
+        if (OB_FAIL(rc = cast_expr->try_get_value(left_val))) {
+          LOG_WARN("failed to get value from left child", strrc(rc));
+          return rc;
+        }
+        left_expr = make_unique<ValueExpr>(left_val);
+      } else {
+        left_expr = std::move(cast_expr);
+      }
+    } else if (left_ptr->value_type() == AttrType::FLOATS && right_ptr->value_type() == AttrType::INTS) {
+      ExprType right_type = right_ptr->type();
+      auto cast_expr = make_unique<CastExpr>(std::move(right_expr), AttrType::FLOATS);
+      if (right_type == ExprType::VALUE) {
+        Value right_val;
+        if (OB_FAIL(rc = cast_expr->try_get_value(right_val))) {
+          LOG_WARN("failed to get value from right child", strrc(rc));
+          return rc;
+        }
+        right_expr = make_unique<ValueExpr>(right_val);
+      } else {
+        right_expr = std::move(cast_expr);
+      }
+    }
+  } else if (!is_mixed_compare && left_ptr->value_type() != right_ptr->value_type()) {
     auto left_to_right_cost = DataType::type_instance(left_ptr->value_type())->cast_cost(right_ptr->value_type());
     auto right_to_left_cost = DataType::type_instance(right_ptr->value_type())->cast_cost(left_ptr->value_type());
     if (left_to_right_cost <= right_to_left_cost && left_to_right_cost != INT32_MAX) {
