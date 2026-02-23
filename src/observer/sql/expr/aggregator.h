@@ -40,6 +40,7 @@ public:
 class CountAggregator : public Aggregator
 {
 public:
+  //CountAggregator(){printf("CountAggregator\n\n");}
   RC accumulate(const Value &value) override;
   RC evaluate(Value &result) override;
 };

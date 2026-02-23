@@ -624,6 +624,7 @@ unique_ptr<Aggregator> AggregateExpr::create_aggregator() const
       break;
     }
     case Type::COUNT: {
+      //printf("create count aggregator\n");
       aggregator = make_unique<CountAggregator>();
       break;
     }

@@ -37,6 +37,7 @@ RC SumAggregator::evaluate(Value& result)
 
 RC CountAggregator::accumulate(const Value &value)
 {
+  //printf("count_: %d\n", value_.get_int());
   if (value_.attr_type() == AttrType::UNDEFINED) {
     value_.set_int(0);
   }

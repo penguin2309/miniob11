@@ -529,7 +529,7 @@ RC ExpressionBinder::bind_aggregate_expression(
 
   unique_ptr<Expression>        &child_expr = unbound_aggregate_expr->child();
   vector<unique_ptr<Expression>> child_bound_expressions;
-
+  //printf("aggregate_type: %d\n", static_cast<int>(aggregate_type));
   if (child_expr->type() == ExprType::STAR && aggregate_type == AggregateExpr::Type::COUNT) {
     ValueExpr *value_expr = new ValueExpr(Value(1));
     child_expr.reset(value_expr);
@@ -555,7 +555,7 @@ RC ExpressionBinder::bind_aggregate_expression(
   if (OB_FAIL(rc)) {
     return rc;
   }
-
+  //printf("I am now here\n");
   bound_expressions.emplace_back(std::move(aggregate_expr));
   return RC::SUCCESS;
 }
