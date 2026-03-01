@@ -158,9 +158,14 @@ const IndexMeta *TableMeta::index(const char *name) const
 
 const IndexMeta *TableMeta::find_index_by_field(const char *field) const
 {
+  if (field == nullptr) {
+    return nullptr;
+  }
   for (const IndexMeta &index : indexes_) {
-    if (0 == strcmp(index.field(), field)) {
-      return &index;
+    for (const string &fname : index.fields_meta()) {
+      if (0 == strcmp(fname.c_str(), field)) {
+        return &index;
+      }
     }
   }
   return nullptr;

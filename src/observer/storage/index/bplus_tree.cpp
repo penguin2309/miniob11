@@ -827,12 +827,75 @@ RC BplusTreeHandler::create(LogHandler &log_handler,
   return rc;
 }
 
-RC BplusTreeHandler::create(LogHandler &log_handler,
-            DiskBufferPool &buffer_pool,
-            AttrType attr_type,
-            int attr_length,
-            int internal_max_size /* = -1 */,
-            int leaf_max_size /* = -1 */)
+RC BplusTreeHandler::create(LogHandler &log_handler, BufferPoolManager &bpm, const char *file_name, 
+                            const std::vector<const FieldMeta*> &fields, int internal_max_size, int leaf_max_size)
+{
+  if (fields.empty()) {
+    LOG_WARN("Failed to create index, fields is empty.");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  // 计算复合key的总长度
+  int total_key_len = 0;
+  for (const FieldMeta *field : fields) {
+    total_key_len += field->len();
+  }
+
+  return create(log_handler, bpm, file_name, fields[0]->type(), total_key_len, internal_max_size, leaf_max_size);
+}
+
+RC BplusTreeHandler::create(LogHandler &log_handler, DiskBufferPool &buffer_pool,
+                            const std::vector<const FieldMeta*> &fields, int internal_max_size, int leaf_max_size)
+{
+  if (fields.empty()) {
+    LOG_WARN("Failed to create index, fields is empty.");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  // 计算复合key的总长度
+  int total_key_len = 0;
+  for (const FieldMeta *field : fields) {
+    total_key_len += field->len();
+  }
+
+  // 调用单字段版本的create进行基础初始化
+  RC rc = create(log_handler, buffer_pool, fields[0]->type(), total_key_len, internal_max_size, leaf_max_size);
+  if (rc != RC::SUCCESS) {
+    return rc;
+  }
+
+  // 补充多字段信息
+  file_header_.field_count = static_cast<int32_t>(fields.size());
+  int offset = 0;
+  for (size_t i = 0; i < fields.size(); i++) {
+    file_header_.field_lengths[i] = fields[i]->len();
+    file_header_.field_offsets[i] = fields[i]->offset();
+    file_header_.field_types[i] = fields[i]->type();
+    offset += fields[i]->len();
+  }
+
+  // 将更新后的header写入磁盘
+  Frame *header_frame = nullptr;
+  rc = buffer_pool.get_this_page(FIRST_INDEX_PAGE, &header_frame);
+  if (rc != RC::SUCCESS) {
+    LOG_WARN("Failed to get header page for updating multi-field info. rc=%d:%s", rc, strrc(rc));
+    return rc;
+  }
+  
+  memcpy(header_frame->data(), &file_header_, sizeof(file_header_));
+  header_frame->mark_dirty();
+  buffer_pool.unpin_page(header_frame);
+
+  // 重新初始化比较器和打印器以支持多字段
+  key_comparator_.init(file_header_.field_types, file_header_.field_lengths, file_header_.field_count);
+  key_printer_.init(file_header_.field_types, file_header_.field_lengths, file_header_.field_count);
+
+  LOG_INFO("Successfully create multi-field index with %d fields", file_header_.field_count);
+  return RC::SUCCESS;
+}
+RC BplusTreeHandler::create(LogHandler &log_handler, DiskBufferPool &buffer_pool,
+                            AttrType attr_type, int attr_length, 
+                            int internal_max_size, int leaf_max_size)
 {
   if (internal_max_size < 0) {
     internal_max_size = calc_internal_page_capacity(attr_length);
@@ -870,6 +933,12 @@ RC BplusTreeHandler::create(LogHandler &log_handler,
   file_header->internal_max_size = internal_max_size;
   file_header->leaf_max_size     = leaf_max_size;
   file_header->root_page         = BP_INVALID_PAGE_NUM;
+  
+  // 初始化单字段索引的field信息
+  file_header->field_count = 1;
+  file_header->field_lengths[0] = attr_length;
+  file_header->field_offsets[0] = 0;
+  file_header->field_types[0] = attr_type;
 
   // 取消记录日志的原因请参考下面的sync调用的地方。
   // mtr.logger().init_header_page(header_frame, *file_header);
@@ -958,8 +1027,14 @@ RC BplusTreeHandler::open(LogHandler &log_handler, DiskBufferPool &buffer_pool)
   // close old page_handle
   buffer_pool.unpin_page(frame);
 
-  key_comparator_.init(file_header_.attr_type, file_header_.attr_length);
-  key_printer_.init(file_header_.attr_type, file_header_.attr_length);
+  // 根据field_count选择初始化方式
+  if (file_header_.field_count > 1) {
+    key_comparator_.init(file_header_.field_types, file_header_.field_lengths, file_header_.field_count);
+    key_printer_.init(file_header_.field_types, file_header_.field_lengths, file_header_.field_count);
+  } else {
+    key_comparator_.init(file_header_.attr_type, file_header_.attr_length);
+    key_printer_.init(file_header_.attr_type, file_header_.attr_length);
+  }
   LOG_INFO("Successfully open index");
   return RC::SUCCESS;
 }
@@ -1491,7 +1566,11 @@ MemPoolItem::item_unique_ptr BplusTreeHandler::make_key(const char *user_key, co
     LOG_WARN("Failed to alloc memory for key.");
     return nullptr;
   }
+  
+  // user_key已经是连续的字段数据，直接复制
   memcpy(static_cast<char *>(key.get()), user_key, file_header_.attr_length);
+  
+  // 追加RID
   memcpy(static_cast<char *>(key.get()) + file_header_.attr_length, &rid, sizeof(rid));
   return key;
 }

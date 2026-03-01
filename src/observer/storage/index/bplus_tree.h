@@ -60,25 +60,53 @@ public:
   {
     attr_type_   = type;
     attr_length_ = length;
+    field_count_ = 1;
+    field_types_[0] = type;
+    field_lengths_[0] = length;
+  }
+
+  void init(AttrType *types, int *lengths, int field_count)
+  {
+    field_count_ = field_count;
+    attr_length_ = 0;
+    for (int i = 0; i < field_count; i++) {
+      field_types_[i] = types[i];
+      field_lengths_[i] = lengths[i];
+      attr_length_ += lengths[i];
+    }
+    if (field_count > 0) {
+      attr_type_ = types[0];
+    }
   }
 
   int attr_length() const { return attr_length_; }
 
   int operator()(const char *v1, const char *v2) const
   {
-    // TODO: optimized the comparison
-    Value left;
-    left.set_type(attr_type_);
-    left.set_data(v1, attr_length_);
-    Value right;
-    right.set_type(attr_type_);
-    right.set_data(v2, attr_length_);
-    return DataType::type_instance(attr_type_)->compare(left, right);
+    int offset = 0;
+    for (int i = 0; i < field_count_; i++) {
+      Value left;
+      left.set_type(field_types_[i]);
+      left.set_data(v1 + offset, field_lengths_[i]);
+      Value right;
+      right.set_type(field_types_[i]);
+      right.set_data(v2 + offset, field_lengths_[i]);
+      
+      int result = DataType::type_instance(field_types_[i])->compare(left, right);
+      if (result != 0) {
+        return result;
+      }
+      offset += field_lengths_[i];
+    }
+    return 0;
   }
 
 private:
   AttrType attr_type_;
   int      attr_length_;
+  int      field_count_ = 1;
+  AttrType field_types_[16];
+  int      field_lengths_[16];
 };
 
 /**
@@ -90,6 +118,11 @@ class KeyComparator
 {
 public:
   void init(AttrType type, int length) { attr_comparator_.init(type, length); }
+  
+  void init(AttrType *types, int *lengths, int field_count) 
+  { 
+    attr_comparator_.init(types, lengths, field_count); 
+  }
 
   const AttrComparator &attr_comparator() const { return attr_comparator_; }
 
@@ -120,19 +153,48 @@ public:
   {
     attr_type_   = type;
     attr_length_ = length;
+    field_count_ = 1;
+    field_types_[0] = type;
+    field_lengths_[0] = length;
+  }
+
+  void init(AttrType *types, int *lengths, int field_count)
+  {
+    field_count_ = field_count;
+    attr_length_ = 0;
+    for (int i = 0; i < field_count; i++) {
+      field_types_[i] = types[i];
+      field_lengths_[i] = lengths[i];
+      attr_length_ += lengths[i];
+    }
+    if (field_count > 0) {
+      attr_type_ = types[0];
+    }
   }
 
   int attr_length() const { return attr_length_; }
 
   string operator()(const char *v) const
   {
-    Value value(attr_type_, const_cast<char *>(v), attr_length_);
-    return value.to_string();
+    stringstream ss;
+    int offset = 0;
+    for (int i = 0; i < field_count_; i++) {
+      if (i > 0) {
+        ss << ",";
+      }
+      Value value(field_types_[i], const_cast<char *>(v + offset), field_lengths_[i]);
+      ss << value.to_string();
+      offset += field_lengths_[i];
+    }
+    return ss.str();
   }
 
 private:
   AttrType attr_type_;
   int      attr_length_;
+  int      field_count_ = 1;
+  AttrType field_types_[16];
+  int      field_lengths_[16];
 };
 
 /**
@@ -143,6 +205,11 @@ class KeyPrinter
 {
 public:
   void init(AttrType type, int length) { attr_printer_.init(type, length); }
+  
+  void init(AttrType *types, int *lengths, int field_count) 
+  { 
+    attr_printer_.init(types, lengths, field_count); 
+  }
 
   const AttrPrinter &attr_printer() const { return attr_printer_; }
 
@@ -172,13 +239,18 @@ struct IndexFileHeader
   {
     memset(this, 0, sizeof(IndexFileHeader));
     root_page = BP_INVALID_PAGE_NUM;
+    field_count = 0;
   }
   PageNum  root_page;          ///< 根节点在磁盘中的页号
   int32_t  internal_max_size;  ///< 内部节点最大的键值对数
   int32_t  leaf_max_size;      ///< 叶子节点最大的键值对数
-  int32_t  attr_length;        ///< 键值的长度
+  int32_t  attr_length;        ///< 键值的总长度
   int32_t  key_length;         ///< attr length + sizeof(RID)
-  AttrType attr_type;          ///< 键值的类型
+  AttrType attr_type;          ///< 字段类型（单字段）或第一个字段类型（多字段）
+  int32_t  field_count;        ///< 字段数量
+  int32_t  field_lengths[16];  ///< 每个字段的长度
+  int32_t  field_offsets[16];  ///< 每个字段在复合key中的偏移量
+  AttrType field_types[16];   ///< 每个字段的类型
 
   const string to_string() const
   {
@@ -186,7 +258,7 @@ struct IndexFileHeader
 
     ss << "attr_length:" << attr_length << ","
        << "key_length:" << key_length << ","
-       << "attr_type:" << attr_type_to_string(attr_type) << ","
+       << "field_count:" << field_count << ","
        << "root_page:" << root_page << ","
        << "internal_max_size:" << internal_max_size << ","
        << "leaf_max_size:" << leaf_max_size << ";";
@@ -463,6 +535,12 @@ public:
       int internal_max_size = -1, int leaf_max_size = -1);
   RC create(LogHandler &log_handler, DiskBufferPool &buffer_pool, AttrType attr_type, int attr_length,
       int internal_max_size = -1, int leaf_max_size = -1);
+  
+  // 多字段索引创建函数
+  RC create(LogHandler &log_handler, BufferPoolManager &bpm, const char *file_name, 
+            const std::vector<const FieldMeta*> &fields, int internal_max_size = -1, int leaf_max_size = -1);
+  RC create(LogHandler &log_handler, DiskBufferPool &buffer_pool,
+            const std::vector<const FieldMeta*> &fields, int internal_max_size = -1, int leaf_max_size = -1);
 
   /**
    * @brief 打开一个B+树

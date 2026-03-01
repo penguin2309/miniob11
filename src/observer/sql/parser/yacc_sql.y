@@ -197,6 +197,7 @@ ConditionSqlNode *try_build_simple_condition(Expression *left, Expression *right
   ConditionExprListSqlNode *                 condition_list;
   Value *                                    value;
   enum CompOp                                comp;
+  std::vector<string>*                       string_list;  
   RelAttrSqlNode *                           rel_attr;
   vector<AttrInfoSqlNode> *                  attr_infos;
   AttrInfoSqlNode *                          attr_info;
@@ -270,6 +271,7 @@ ConditionSqlNode *try_build_simple_condition(Expression *left, Expression *right
 %type <sql_node>            desc_table_stmt
 %type <sql_node>            create_index_stmt
 %type <sql_node>            drop_index_stmt
+%type <key_list>            attr_name_list
 %type <sql_node>            sync_stmt
 %type <sql_node>            begin_stmt
 %type <sql_node>            commit_stmt
@@ -381,13 +383,27 @@ desc_table_stmt:
     ;
 
 create_index_stmt:    /*create index 语句的语法解析树*/
-    CREATE INDEX ID ON ID LBRACE ID RBRACE
+    CREATE INDEX ID ON ID LBRACE attr_name_list RBRACE
     {
       $$ = new ParsedSqlNode(SCF_CREATE_INDEX);
       CreateIndexSqlNode &create_index = $$->create_index;
       create_index.index_name = $3;
       create_index.relation_name = $5;
-      create_index.attribute_name = $7;
+      create_index.attribute_names = *$7;
+      delete $7;
+    }
+    ;
+
+attr_name_list:
+    ID
+    {
+      $$ = new std::vector<string>();
+      $$->push_back($1);
+    }
+    | attr_name_list COMMA ID
+    {
+      $$ = $1;
+      $$->push_back($3);
     }
     ;
 

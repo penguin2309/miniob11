@@ -31,6 +31,17 @@ class IndexScanner;
  */
 
 /**
+ * @brief 索引字段信息
+ * @ingroup Index
+ * @details 存储字段的偏移和长度，避免存储指针导致的use-after-free问题
+ */
+struct IndexFieldInfo
+{
+  int offset;   ///< 字段在记录中的偏移量
+  int length;   ///< 字段的长度
+};
+
+/**
  * @brief 索引基类
  * @ingroup Index
  */
@@ -40,11 +51,12 @@ public:
   Index()          = default;
   virtual ~Index() = default;
 
-  virtual RC create(Table *table, const char *file_name, const IndexMeta &index_meta, const FieldMeta &field_meta)
+  virtual RC create(Table *table, const char *file_name, const IndexMeta &index_meta, const std::vector<const FieldMeta*> &fields)
   {
     return RC::UNSUPPORTED;
   }
-  virtual RC open(Table *table, const char *file_name, const IndexMeta &index_meta, const FieldMeta &field_meta)
+
+  virtual RC open(Table *table, const char *file_name, const IndexMeta &index_meta, const std::vector<const FieldMeta*> &fields)
   {
     return RC::UNSUPPORTED;
   }
@@ -89,11 +101,11 @@ public:
   virtual RC sync() = 0;
 
 protected:
-  RC init(const IndexMeta &index_meta, const FieldMeta &field_meta);
+  RC init(const IndexMeta &index_meta, const std::vector<const FieldMeta*> &fields);
 
 protected:
   IndexMeta index_meta_;  ///< 索引的元数据
-  FieldMeta field_meta_;  ///< 当前实现仅考虑一个字段的索引
+  std::vector<IndexFieldInfo> field_infos_;  ///< 字段信息（偏移和长度）
 };
 
 /**

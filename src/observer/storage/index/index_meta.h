@@ -16,7 +16,7 @@ See the Mulan PSL v2 for more details. */
 
 #include "common/sys/rc.h"
 #include "common/lang/string.h"
-
+#include <vector>
 class TableMeta;
 class FieldMeta;
 
@@ -35,11 +35,11 @@ class IndexMeta
 public:
   IndexMeta() = default;
 
-  RC init(const char *name, const FieldMeta &field);
+  RC init(const char *name, const std::vector<const FieldMeta *> &fields);
 
 public:
   const char *name() const;
-  const char *field() const;
+  const std::vector<string> &fields_meta() const { return fields_; }
 
   void desc(ostream &os) const;
 
@@ -49,5 +49,5 @@ public:
 
 protected:
   string name_;   // index's name
-  string field_;  // field's name
+  std::vector<string> fields_;   // field's name
 };

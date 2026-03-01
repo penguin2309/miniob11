@@ -216,7 +216,7 @@ struct CreateIndexSqlNode
 {
   string index_name;      ///< Index name
   string relation_name;   ///< Relation name
-  string attribute_name;  ///< Attribute name
+  std::vector<string> attribute_names;  ///< Attribute names (support multi-fields)
 };
 
 /**
