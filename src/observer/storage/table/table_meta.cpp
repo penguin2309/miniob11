@@ -162,10 +162,10 @@ const IndexMeta *TableMeta::find_index_by_field(const char *field) const
     return nullptr;
   }
   for (const IndexMeta &index : indexes_) {
-    for (const string &fname : index.fields_meta()) {
-      if (0 == strcmp(fname.c_str(), field)) {
-        return &index;
-      }
+    const std::vector<string> &fields = index.fields_meta();
+    // 只匹配索引的第一个字段（支持多字段索引的前缀匹配）
+    if (!fields.empty() && 0 == strcmp(fields[0].c_str(), field)) {
+      return &index;
     }
   }
   return nullptr;

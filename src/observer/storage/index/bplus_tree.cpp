@@ -1105,7 +1105,6 @@ RC BplusTreeHandler::print_tree()
     LOG_INFO("tree is empty");
     return RC::SUCCESS;
   }
-
   Frame  *frame    = nullptr;
   PageNum page_num = file_header_.root_page;
 
@@ -1114,7 +1113,6 @@ RC BplusTreeHandler::print_tree()
     LOG_WARN("failed to fetch page. page id=%d, rc=%d:%s", page_num, rc, strrc(rc));
     return rc;
   }
-
   BplusTreeMiniTransaction mtr(*this);
 
   IndexNodeHandler node(mtr, file_header_, frame);
@@ -1561,17 +1559,31 @@ RC BplusTreeHandler::create_new_tree(BplusTreeMiniTransaction &mtr, const char *
 
 MemPoolItem::item_unique_ptr BplusTreeHandler::make_key(const char *user_key, const RID &rid)
 {
+  return make_key(user_key, file_header_.attr_length, rid);
+}
+
+MemPoolItem::item_unique_ptr BplusTreeHandler::make_key(const char *user_key, int key_len, const RID &rid)
+{
   MemPoolItem::item_unique_ptr key = mem_pool_item_->alloc_unique_ptr();
   if (key == nullptr) {
     LOG_WARN("Failed to alloc memory for key.");
     return nullptr;
   }
   
-  // user_key已经是连续的字段数据，直接复制
-  memcpy(static_cast<char *>(key.get()), user_key, file_header_.attr_length);
+  char *key_ptr = static_cast<char *>(key.get());
+  
+  // 复制用户提供的key数据
+  int copy_len = std::min(key_len, file_header_.attr_length);
+  memcpy(key_ptr, user_key, copy_len);
+  
+  // 如果key_len小于attr_length，剩余部分填充0（用于前缀查询）
+  if (copy_len < file_header_.attr_length) {
+    memset(key_ptr + copy_len, 0, file_header_.attr_length - copy_len);
+  }
   
   // 追加RID
-  memcpy(static_cast<char *>(key.get()) + file_header_.attr_length, &rid, sizeof(rid));
+  memcpy(key_ptr + file_header_.attr_length, &rid, sizeof(rid));
+  //printf("key: %d, rid: %s\n", *key_ptr, rid.to_string().c_str());
   return key;
 }
 
@@ -1908,6 +1920,7 @@ BplusTreeScanner::~BplusTreeScanner() { close(); }
 RC BplusTreeScanner::open(const char *left_user_key, int left_len, bool left_inclusive, const char *right_user_key,
     int right_len, bool right_inclusive)
 {
+  tree_handler_.print_tree();
   RC rc = RC::SUCCESS;
   if (inited_) {
     LOG_WARN("tree scanner has been inited");
@@ -1961,9 +1974,9 @@ RC BplusTreeScanner::open(const char *left_user_key, int left_len, bool left_inc
 
     MemPoolItem::item_unique_ptr left_pkey;
     if (left_inclusive) {
-      left_pkey = tree_handler_.make_key(fixed_left_key, *RID::min());
+      left_pkey = tree_handler_.make_key(fixed_left_key, left_len, *RID::min());
     } else {
-      left_pkey = tree_handler_.make_key(fixed_left_key, *RID::max());
+      left_pkey = tree_handler_.make_key(fixed_left_key, left_len, *RID::max());
     }
 
     const char *left_key = (const char *)left_pkey.get();
@@ -2025,9 +2038,9 @@ RC BplusTreeScanner::open(const char *left_user_key, int left_len, bool left_inc
       }
     }
     if (right_inclusive) {
-      right_key_ = tree_handler_.make_key(fixed_right_key, *RID::max());
+      right_key_ = tree_handler_.make_key(fixed_right_key, right_len, *RID::max());
     } else {
-      right_key_ = tree_handler_.make_key(fixed_right_key, *RID::min());
+      right_key_ = tree_handler_.make_key(fixed_right_key, right_len, *RID::min());
     }
 
     if (fixed_right_key != right_user_key) {
