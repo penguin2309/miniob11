@@ -35,7 +35,7 @@ class IndexMeta
 public:
   IndexMeta() = default;
 
-  RC init(const char *name, const std::vector<const FieldMeta *> &fields);
+  RC init(const char *name, const std::vector<const FieldMeta *> &fields, bool is_unique);
 
 public:
   const char *name() const;
@@ -46,8 +46,9 @@ public:
 public:
   void      to_json(Json::Value &json_value) const;
   static RC from_json(const TableMeta &table, const Json::Value &json_value, IndexMeta &index);
-
+  bool is_unique() const { return is_unique_; }
 protected:
   string name_;   // index's name
   std::vector<string> fields_;   // field's name
+  bool is_unique_;
 };

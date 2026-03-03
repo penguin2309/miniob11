@@ -28,8 +28,8 @@ class FieldMeta;
 class CreateIndexStmt : public Stmt
 {
 public:
-  CreateIndexStmt(Table *table, const std::vector<const FieldMeta*> &fields, const string &index_name)
-      : table_(table), fields_(fields), index_name_(index_name)
+  CreateIndexStmt(Table *table, const std::vector<const FieldMeta*> &fields, const string &index_name, bool is_unique)
+      : table_(table), fields_(fields), index_name_(index_name), is_unique_(is_unique)
   {}
 
   virtual ~CreateIndexStmt() = default;
@@ -39,6 +39,7 @@ public:
   Table           *table() const { return table_; }
   const std::vector<const FieldMeta*> &fields_meta() const { return fields_; }
   const string    &index_name() const { return index_name_; }
+  bool             is_unique() const { return is_unique_; }
 
 public:
   static RC create(Db *db, const CreateIndexSqlNode &create_index, Stmt *&stmt);
@@ -47,4 +48,5 @@ private:
   Table           *table_ = nullptr;
   std::vector<const FieldMeta*> fields_;  // 多字段
   string           index_name_;
+  bool             is_unique_ = false;
 };

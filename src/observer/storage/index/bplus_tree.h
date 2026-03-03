@@ -251,6 +251,7 @@ struct IndexFileHeader
   int32_t  field_lengths[16];  ///< 每个字段的长度
   int32_t  field_offsets[16];  ///< 每个字段在复合key中的偏移量
   AttrType field_types[16];   ///< 每个字段的类型
+  bool is_unique;             ///< 是否唯一索引
 
   const string to_string() const
   {
@@ -531,16 +532,16 @@ public:
    * @param internal_max_size 内部节点最大大小
    * @param leaf_max_size 叶子节点最大大小
    */
-  RC create(LogHandler &log_handler, BufferPoolManager &bpm, const char *file_name, AttrType attr_type, int attr_length,
+  RC create(LogHandler &log_handler, BufferPoolManager &bpm, const char *file_name, AttrType attr_type, int attr_length,bool is_unique,
       int internal_max_size = -1, int leaf_max_size = -1);
-  RC create(LogHandler &log_handler, DiskBufferPool &buffer_pool, AttrType attr_type, int attr_length,
+  RC create(LogHandler &log_handler, DiskBufferPool &buffer_pool, AttrType attr_type, int attr_length,bool is_unique,
       int internal_max_size = -1, int leaf_max_size = -1);
   
   // 多字段索引创建函数
   RC create(LogHandler &log_handler, BufferPoolManager &bpm, const char *file_name, 
-            const std::vector<const FieldMeta*> &fields, int internal_max_size = -1, int leaf_max_size = -1);
+            const std::vector<const FieldMeta*> &fields, bool is_unique, int internal_max_size = -1, int leaf_max_size = -1);
   RC create(LogHandler &log_handler, DiskBufferPool &buffer_pool,
-            const std::vector<const FieldMeta*> &fields, int internal_max_size = -1, int leaf_max_size = -1);
+            const std::vector<const FieldMeta*> &fields, bool is_unique, int internal_max_size = -1, int leaf_max_size = -1);
 
   /**
    * @brief 打开一个B+树

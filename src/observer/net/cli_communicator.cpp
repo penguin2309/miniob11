@@ -119,8 +119,12 @@ RC CliCommunicator::write_result(SessionEvent *event, bool &need_disconnect)
   if (OB_FAIL(rc)) {
     sql_result->close();
     sql_result->set_return_code(rc);
-    
-    std::string msg = std::string(COLOR_RED) + strrc(rc) + " > " + sql_result->state_string() + COLOR_RESET + "\n";
+    std::string msg;
+    if (!sql_result->state_string().empty()) {
+      msg = std::string(COLOR_RED) + strrc(rc) + " > " + sql_result->state_string() + COLOR_RESET + "\n";
+    } else {
+      msg = std::string(COLOR_RED) + "FAILURE" + COLOR_RESET + "\n";
+    }
     write_str(msg);
     if (!need_disconnect) {
       write_debug(event, need_disconnect);

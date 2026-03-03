@@ -122,7 +122,7 @@ RC HeapTableEngine::get_chunk_scanner(ChunkFileScanner &scanner, Trx *trx, ReadW
   return rc;
 }
 
-RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta*> &fields, const char *index_name)
+RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta*> &fields, const char *index_name, bool is_unique)
 {
   if (common::is_blank(index_name) || fields.empty()) {
     LOG_INFO("Invalid input arguments, table name is %s, index_name is blank or fields is empty", table_meta_->name());
@@ -131,7 +131,7 @@ RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta*> &
 
   IndexMeta new_index_meta;
 
-  RC rc = new_index_meta.init(index_name, fields);
+  RC rc = new_index_meta.init(index_name, fields, is_unique);
   if (rc != RC::SUCCESS) {
     LOG_INFO("Failed to init IndexMeta in table:%s, index_name:%s", 
              table_meta_->name(), index_name);
@@ -221,6 +221,51 @@ RC HeapTableEngine::create_index(Trx *trx, const std::vector<const FieldMeta*> &
   return rc;
 }
 
+RC HeapTableEngine::drop_index(const char *index_name)
+{
+  Index *index = find_index(index_name);
+  if (index == nullptr) {
+    LOG_ERROR("Failed to find index. table=%s, index=%s", table_meta_->name(), index_name);
+    return RC::SCHEMA_INDEX_NOT_EXIST; 
+  }
+  indexes_.erase(std::remove(indexes_.begin(), indexes_.end(), index), indexes_.end());
+  delete index;
+  TableMeta new_table_meta(*table_meta_);
+  RC rc = new_table_meta.drop_index(index_name);
+  if (rc != RC::SUCCESS) {
+    LOG_ERROR("Failed to drop index from table meta. table=%s, index=%s", table_meta_->name(), index_name);
+    return rc;
+  }
+  string tmp_file = table_meta_file(db_->path().c_str(), table_meta_->name()) + ".tmp";
+  fstream fs;
+  fs.open(tmp_file, ios_base::out | ios_base::binary | ios_base::trunc);
+  if (!fs.is_open()) {
+    LOG_ERROR("Failed to open file for write. file name=%s", tmp_file.c_str(), strerror(errno));
+    return RC::IOERR_OPEN;
+  }
+  if (new_table_meta.serialize(fs) < 0) {
+    LOG_ERROR("Failed to dump new table meta to file: %s", tmp_file.c_str());
+    return RC::IOERR_WRITE;
+  }
+  fs.close();
+
+  string meta_file = table_meta_file(db_->path().c_str(), table_meta_->name());
+  if (rename(tmp_file.c_str(), meta_file.c_str()) != 0) {
+    LOG_ERROR("Failed to rename tmp meta file. errno=%d:%s", errno, strerror(errno));
+    return RC::IOERR_WRITE;
+  }
+
+  table_meta_->swap(new_table_meta);
+
+  string index_file = table_index_file(db_->path().c_str(), table_meta_->name(), index_name);
+  if (unlink(index_file.c_str()) != 0) {
+    LOG_WARN("Failed to delete index file: %s, errno=%d:%s", index_file.c_str(), errno, strerror(errno));
+  }
+
+  LOG_INFO("Successfully dropped index. table=%s, index=%s", table_meta_->name(), index_name);
+  return RC::SUCCESS;
+}
+
 RC HeapTableEngine::insert_entry_of_indexes(const char *record, const RID &rid)
 {
   RC rc = RC::SUCCESS;
@@ -238,13 +283,14 @@ RC HeapTableEngine::delete_entry_of_indexes(const char *record, const RID &rid, 
   RC rc = RC::SUCCESS;
   for (Index *index : indexes_) {
     rc = index->delete_entry(record, &rid);
+    rc = index->delete_entry(record, &rid);
     if (rc != RC::SUCCESS) {
-      if (rc != RC::RECORD_INVALID_KEY || !error_on_not_exists) {
-        break;
+      if (error_on_not_exists) {
+        break;  // 需要报错，遇到错误就停止
       }
     }
   }
-  return rc;
+  return error_on_not_exists ? rc : RC::SUCCESS;
 }
 
 RC HeapTableEngine::sync()

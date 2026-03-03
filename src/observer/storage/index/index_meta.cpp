@@ -21,8 +21,8 @@ See the Mulan PSL v2 for more details. */
 
 const static Json::StaticString FIELD_NAME("name");
 const static Json::StaticString FIELD_FIELD_NAMES("field_names");
-
-RC IndexMeta::init(const char *name, const std::vector<const FieldMeta*> &fields)
+const static Json::StaticString FIELD_IS_UNIQUE("is_unique");
+RC IndexMeta::init(const char *name, const std::vector<const FieldMeta*> &fields, bool is_unique)
 {
   if (common::is_blank(name)) {
     LOG_ERROR("Failed to init index, name is empty.");
@@ -39,6 +39,7 @@ RC IndexMeta::init(const char *name, const std::vector<const FieldMeta*> &fields
   for (const FieldMeta *field : fields) {
     fields_.push_back(field->name());
   }
+  is_unique_ = is_unique;
   return RC::SUCCESS;
 }
 
@@ -50,12 +51,14 @@ void IndexMeta::to_json(Json::Value &json_value) const
     fields_array.append(f);
   }
   json_value[FIELD_FIELD_NAMES] = fields_array;
+  json_value[FIELD_IS_UNIQUE] = is_unique_;
 }
 
 RC IndexMeta::from_json(const TableMeta &table, const Json::Value &json_value, IndexMeta &index)
 {
   const Json::Value &name_value   = json_value[FIELD_NAME];
   const Json::Value &fields_value = json_value[FIELD_FIELD_NAMES];
+  const Json::Value &is_unique_value = json_value[FIELD_IS_UNIQUE];
   if (!name_value.isString()) {
     LOG_ERROR("Index name is not a string.");
     return RC::INTERNAL;
@@ -63,6 +66,11 @@ RC IndexMeta::from_json(const TableMeta &table, const Json::Value &json_value, I
 
   if (!fields_value.isArray() || fields_value.empty()) {
     LOG_ERROR("Index fields is not a non-empty array.");
+    return RC::INTERNAL;
+  }
+
+  if (!is_unique_value.isBool()) {
+    LOG_ERROR("Index is_unique is not a bool.");
     return RC::INTERNAL;
   }
 
@@ -82,7 +90,7 @@ RC IndexMeta::from_json(const TableMeta &table, const Json::Value &json_value, I
     fields.push_back(field);
   }
 
-  return index.init(name_value.asCString(), fields);
+  return index.init(name_value.asCString(), fields, is_unique_value.asBool());
 }
 
 const char *IndexMeta::name() const { return name_.c_str(); }

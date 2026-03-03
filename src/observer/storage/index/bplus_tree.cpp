@@ -798,6 +798,7 @@ RC BplusTreeHandler::create(LogHandler &log_handler,
                             const char *file_name, 
                             AttrType attr_type, 
                             int attr_length, 
+                            bool is_unique,
                             int internal_max_size /* = -1*/,
                             int leaf_max_size /* = -1 */)
 {
@@ -817,7 +818,7 @@ RC BplusTreeHandler::create(LogHandler &log_handler,
   }
   LOG_INFO("Successfully open index file %s.", file_name);
 
-  rc = this->create(log_handler, *bp, attr_type, attr_length, internal_max_size, leaf_max_size);
+  rc = this->create(log_handler, *bp, attr_type, attr_length, is_unique, internal_max_size, leaf_max_size);
   if (OB_FAIL(rc)) {
     bpm.close_file(file_name);
     return rc;
@@ -828,7 +829,7 @@ RC BplusTreeHandler::create(LogHandler &log_handler,
 }
 
 RC BplusTreeHandler::create(LogHandler &log_handler, BufferPoolManager &bpm, const char *file_name, 
-                            const std::vector<const FieldMeta*> &fields, int internal_max_size, int leaf_max_size)
+                            const std::vector<const FieldMeta*> &fields, bool is_unique, int internal_max_size, int leaf_max_size)
 {
   if (fields.empty()) {
     LOG_WARN("Failed to create index, fields is empty.");
@@ -841,11 +842,11 @@ RC BplusTreeHandler::create(LogHandler &log_handler, BufferPoolManager &bpm, con
     total_key_len += field->len();
   }
 
-  return create(log_handler, bpm, file_name, fields[0]->type(), total_key_len, internal_max_size, leaf_max_size);
+  return create(log_handler, bpm, file_name, fields[0]->type(), total_key_len, is_unique, internal_max_size, leaf_max_size);
 }
 
 RC BplusTreeHandler::create(LogHandler &log_handler, DiskBufferPool &buffer_pool,
-                            const std::vector<const FieldMeta*> &fields, int internal_max_size, int leaf_max_size)
+                            const std::vector<const FieldMeta*> &fields, bool is_unique, int internal_max_size, int leaf_max_size)
 {
   if (fields.empty()) {
     LOG_WARN("Failed to create index, fields is empty.");
@@ -859,10 +860,12 @@ RC BplusTreeHandler::create(LogHandler &log_handler, DiskBufferPool &buffer_pool
   }
 
   // 调用单字段版本的create进行基础初始化
-  RC rc = create(log_handler, buffer_pool, fields[0]->type(), total_key_len, internal_max_size, leaf_max_size);
+  RC rc = create(log_handler, buffer_pool, fields[0]->type(), total_key_len, is_unique, internal_max_size, leaf_max_size);
   if (rc != RC::SUCCESS) {
     return rc;
   }
+
+  //file_header_.is_unique = is_unique;//在调用单字段之后
 
   // 补充多字段信息
   file_header_.field_count = static_cast<int32_t>(fields.size());
@@ -894,7 +897,7 @@ RC BplusTreeHandler::create(LogHandler &log_handler, DiskBufferPool &buffer_pool
   return RC::SUCCESS;
 }
 RC BplusTreeHandler::create(LogHandler &log_handler, DiskBufferPool &buffer_pool,
-                            AttrType attr_type, int attr_length, 
+                            AttrType attr_type, int attr_length, bool is_unique,
                             int internal_max_size, int leaf_max_size)
 {
   if (internal_max_size < 0) {
@@ -930,6 +933,7 @@ RC BplusTreeHandler::create(LogHandler &log_handler, DiskBufferPool &buffer_pool
   file_header->attr_length       = attr_length;
   file_header->key_length        = attr_length + sizeof(RID);
   file_header->attr_type         = attr_type;
+  file_header->is_unique         = is_unique;
   file_header->internal_max_size = internal_max_size;
   file_header->leaf_max_size     = leaf_max_size;
   file_header->root_page         = BP_INVALID_PAGE_NUM;
@@ -1593,7 +1597,14 @@ RC BplusTreeHandler::insert_entry(const char *user_key, const RID *rid)
     LOG_WARN("Invalid arguments, key is empty or rid is empty");
     return RC::INVALID_ARGUMENT;
   }
-
+  if (file_header_.is_unique) {
+    list<RID> rids;
+    RC rc = get_entry(user_key, file_header_.attr_length, rids);
+    if (rc == RC::SUCCESS && !rids.empty()) {
+      LOG_WARN("Failed to insert unique index, key already exists. key:%s, rid:%s", user_key, rid->to_string().c_str());
+      return RC::RECORD_DUPLICATE_KEY;
+    }
+  }
   MemPoolItem::item_unique_ptr pkey = make_key(user_key, *rid);
   if (pkey == nullptr) {
     LOG_WARN("Failed to alloc memory for key.");

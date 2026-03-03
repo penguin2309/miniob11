@@ -109,7 +109,17 @@ RC TableMeta::add_index(const IndexMeta &index)
   indexes_.push_back(index);
   return RC::SUCCESS;
 }
-
+// table_meta.cpp
+RC TableMeta::drop_index(const char *index_name)
+{
+  for (auto it = indexes_.begin(); it != indexes_.end(); ++it) {
+    if (0 == strcmp(it->name(), index_name)) {
+      indexes_.erase(it);
+      return RC::SUCCESS;
+    }
+  }
+  return RC::SCHEMA_INDEX_NOT_EXIST;
+}
 const char *TableMeta::name() const { return name_.c_str(); }
 
 const FieldMeta *TableMeta::trx_field() const { return &fields_[0]; }
