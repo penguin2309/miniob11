@@ -869,12 +869,12 @@ RC BplusTreeHandler::create(LogHandler &log_handler, DiskBufferPool &buffer_pool
 
   // 补充多字段信息
   file_header_.field_count = static_cast<int32_t>(fields.size());
-  int offset = 0;
+  int key_offset = 0;
   for (size_t i = 0; i < fields.size(); i++) {
     file_header_.field_lengths[i] = fields[i]->len();
-    file_header_.field_offsets[i] = fields[i]->offset();
+    file_header_.field_offsets[i] = key_offset;  // 字段在复合key中的偏移
     file_header_.field_types[i] = fields[i]->type();
-    offset += fields[i]->len();
+    key_offset += fields[i]->len();
   }
 
   // 将更新后的header写入磁盘
