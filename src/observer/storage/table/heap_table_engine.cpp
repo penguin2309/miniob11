@@ -282,14 +282,19 @@ RC HeapTableEngine::delete_entry_of_indexes(const char *record, const RID &rid, 
 {
   RC rc = RC::SUCCESS;
   for (Index *index : indexes_) {
-    rc = index->delete_entry(record, &rid);
-    if (rc != RC::SUCCESS) {
+    RC del_rc = index->delete_entry(record, &rid);
+    if (del_rc != RC::SUCCESS) {
       if (error_on_not_exists) {
-        break;  // 需要报错，遇到错误就停止
+        // 需要报错时，立即返回错误
+        LOG_ERROR("Failed to delete index entry. table=%s, index=%s, rc=%s",
+                  table_meta_->name(), index->index_meta().name(), strrc(del_rc));
+        return del_rc;
       }
+      // 不需要报错时，记录错误但继续
+      rc = del_rc;
     }
   }
-  return error_on_not_exists ? rc : RC::SUCCESS;
+  return rc;  // 返回实际的错误状态
 }
 
 RC HeapTableEngine::sync()

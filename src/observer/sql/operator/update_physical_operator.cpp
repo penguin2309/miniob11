@@ -29,8 +29,8 @@ RC UpdatePhysicalOperator::open(Trx *trx)
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to open child operator: %s", strrc(rc));
     return rc;
-  }
-
+  } 
+  //printf("UpdatePhysicalOperator::open\n");
   trx_ = trx;
   vector<Record> records_;
   while (OB_SUCC(rc = child->next())) {
@@ -100,7 +100,22 @@ RC UpdatePhysicalOperator::open(Trx *trx)
       if (copy_len < dest_len) {
         memset(field_ptr + copy_len, 0, dest_len - copy_len);
       }
-    } else {
+    } 
+    else if (field_meta_->type() == AttrType::DATES) {
+      if (value_.attr_type() == AttrType::CHARS) {
+        Value date_value;
+        RC rc = Value::cast_to(value_, AttrType::DATES, date_value);
+        if (rc != RC::SUCCESS) {
+          LOG_WARN("failed to cast string to date. rc=%s", strrc(rc));
+          return rc;
+        }
+        memcpy(field_ptr, date_value.data(), field_meta_->len());
+      } 
+      else {
+        memcpy(field_ptr, value_.data(), field_meta_->len());
+      }
+    } 
+    else {
       // 对于其他定长类型(int/float等)，直接拷贝
       // 注意：这里假设 value_ 的类型与 field_meta_ 类型一致且长度匹配
       // 如果类型不匹配(如 string赋值给int)，这里简单的memcpy可能会导致数据错误
