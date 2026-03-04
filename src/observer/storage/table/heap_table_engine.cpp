@@ -283,7 +283,6 @@ RC HeapTableEngine::delete_entry_of_indexes(const char *record, const RID &rid, 
   RC rc = RC::SUCCESS;
   for (Index *index : indexes_) {
     rc = index->delete_entry(record, &rid);
-    rc = index->delete_entry(record, &rid);
     if (rc != RC::SUCCESS) {
       if (error_on_not_exists) {
         break;  // 需要报错，遇到错误就停止
