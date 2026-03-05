@@ -1594,6 +1594,11 @@ MemPoolItem::item_unique_ptr BplusTreeHandler::make_key(const char *user_key, co
 
 MemPoolItem::item_unique_ptr BplusTreeHandler::make_key(const char *user_key, int key_len, const RID &rid)
 {
+  return make_key(user_key, key_len, rid, 0);
+}
+
+MemPoolItem::item_unique_ptr BplusTreeHandler::make_key(const char *user_key, int key_len, const RID &rid, int fill_byte)
+{
   MemPoolItem::item_unique_ptr key = mem_pool_item_->alloc_unique_ptr();
   if (key == nullptr) {
     LOG_WARN("Failed to alloc memory for key.");
@@ -1606,9 +1611,9 @@ MemPoolItem::item_unique_ptr BplusTreeHandler::make_key(const char *user_key, in
   int copy_len = std::min(key_len, file_header_.attr_length);
   memcpy(key_ptr, user_key, copy_len);
   
-  // 如果key_len小于attr_length，剩余部分填充0（用于前缀查询）
+  // 如果key_len小于attr_length，剩余部分填充指定字节（用于前缀查询）
   if (copy_len < file_header_.attr_length) {
-    memset(key_ptr + copy_len, 0, file_header_.attr_length - copy_len);
+    memset(key_ptr + copy_len, fill_byte, file_header_.attr_length - copy_len);
   }
   
   // 追加RID
@@ -1627,7 +1632,6 @@ RC BplusTreeHandler::insert_entry(const char *user_key, const RID *rid)
     list<RID> rids;
     RC rc = get_entry(user_key, file_header_.attr_length, rids);
     if (rc == RC::SUCCESS && !rids.empty()) {
-      printf("key: %s, rid: %s\n", user_key, rid->to_string().c_str());
       LOG_WARN("Failed to insert unique index, key already exists. key:%s, rid:%s", user_key, rid->to_string().c_str());
       return RC::RECORD_DUPLICATE_KEY;
     }
@@ -2011,10 +2015,12 @@ RC BplusTreeScanner::open(const char *left_user_key, int left_len, bool left_inc
     }
 
     MemPoolItem::item_unique_ptr left_pkey;
+    // 对于多字段索引的前缀查询，使用0x80填充剩余字段（对应INT最小值）
+    int fill_byte = (tree_handler_.file_header_.field_count > 1 && left_len < tree_handler_.file_header_.attr_length) ? 0x80 : 0;
     if (left_inclusive) {
-      left_pkey = tree_handler_.make_key(fixed_left_key, left_len, *RID::min());
+      left_pkey = tree_handler_.make_key(fixed_left_key, left_len, *RID::min(), fill_byte);
     } else {
-      left_pkey = tree_handler_.make_key(fixed_left_key, left_len, *RID::max());
+      left_pkey = tree_handler_.make_key(fixed_left_key, left_len, *RID::max(), fill_byte);
     }
 
     const char *left_key = (const char *)left_pkey.get();
@@ -2075,10 +2081,12 @@ RC BplusTreeScanner::open(const char *left_user_key, int left_len, bool left_inc
         right_inclusive = true;
       }
     }
+    // 对于多字段索引的前缀查询，使用0x7F填充剩余字段（对应INT最大值）
+    int right_fill_byte = (tree_handler_.file_header_.field_count > 1 && right_len < tree_handler_.file_header_.attr_length) ? 0x7F : 0;
     if (right_inclusive) {
-      right_key_ = tree_handler_.make_key(fixed_right_key, right_len, *RID::max());
+      right_key_ = tree_handler_.make_key(fixed_right_key, right_len, *RID::max(), right_fill_byte);
     } else {
-      right_key_ = tree_handler_.make_key(fixed_right_key, right_len, *RID::min());
+      right_key_ = tree_handler_.make_key(fixed_right_key, right_len, *RID::min(), right_fill_byte);
     }
 
     if (fixed_right_key != right_user_key) {
