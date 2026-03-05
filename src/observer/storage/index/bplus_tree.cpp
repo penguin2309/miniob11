@@ -836,13 +836,31 @@ RC BplusTreeHandler::create(LogHandler &log_handler, BufferPoolManager &bpm, con
     return RC::INVALID_ARGUMENT;
   }
 
-  // 计算复合key的总长度
-  int total_key_len = 0;
-  for (const FieldMeta *field : fields) {
-    total_key_len += field->len();
+  RC rc = bpm.create_file(file_name);
+  if (OB_FAIL(rc)) {
+    LOG_WARN("Failed to create file. file name=%s, rc=%d:%s", file_name, rc, strrc(rc));
+    return rc;
+  }
+  LOG_INFO("Successfully create index file:%s", file_name);
+
+  DiskBufferPool *bp = nullptr;
+
+  rc = bpm.open_file(log_handler, file_name, bp);
+  if (OB_FAIL(rc)) {
+    LOG_WARN("Failed to open file. file name=%s, rc=%d:%s", file_name, rc, strrc(rc));
+    return rc;
+  }
+  LOG_INFO("Successfully open index file %s.", file_name);
+
+  // 调用多字段版本的create
+  rc = this->create(log_handler, *bp, fields, is_unique, internal_max_size, leaf_max_size);
+  if (OB_FAIL(rc)) {
+    bpm.close_file(file_name);
+    return rc;
   }
 
-  return create(log_handler, bpm, file_name, fields[0]->type(), total_key_len, is_unique, internal_max_size, leaf_max_size);
+  LOG_INFO("Successfully create index file %s.", file_name);
+  return rc;
 }
 
 RC BplusTreeHandler::create(LogHandler &log_handler, DiskBufferPool &buffer_pool,
@@ -887,7 +905,15 @@ RC BplusTreeHandler::create(LogHandler &log_handler, DiskBufferPool &buffer_pool
   
   memcpy(header_frame->data(), &file_header_, sizeof(file_header_));
   header_frame->mark_dirty();
+  header_dirty_ = true;  // 标记header已修改，需要同步
   buffer_pool.unpin_page(header_frame);
+  
+  // 强制同步到磁盘，确保多字段信息被持久化
+  RC sync_rc = this->sync();
+  if (OB_FAIL(sync_rc)) {
+    LOG_WARN("Failed to sync index header after updating multi-field info. rc=%d:%s", sync_rc, strrc(sync_rc));
+    return sync_rc;
+  }
 
   // 重新初始化比较器和打印器以支持多字段
   key_comparator_.init(file_header_.field_types, file_header_.field_lengths, file_header_.field_count);
@@ -1601,6 +1627,7 @@ RC BplusTreeHandler::insert_entry(const char *user_key, const RID *rid)
     list<RID> rids;
     RC rc = get_entry(user_key, file_header_.attr_length, rids);
     if (rc == RC::SUCCESS && !rids.empty()) {
+      printf("key: %s, rid: %s\n", user_key, rid->to_string().c_str());
       LOG_WARN("Failed to insert unique index, key already exists. key:%s, rid:%s", user_key, rid->to_string().c_str());
       return RC::RECORD_DUPLICATE_KEY;
     }
