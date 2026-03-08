@@ -1632,7 +1632,7 @@ RC BplusTreeHandler::insert_entry(const char *user_key, const RID *rid)
     list<RID> rids;
     RC rc = get_entry(user_key, file_header_.attr_length, rids);
     if (rc == RC::SUCCESS && !rids.empty()) {
-      LOG_WARN("Failed to insert unique index, key already exists. key:%s, rid:%s", user_key, rid->to_string().c_str());
+      LOG_WARN("Failed to insert unique index, key already exists. rid:%s", rid->to_string().c_str());
       return RC::RECORD_DUPLICATE_KEY;
     }
   }
@@ -2191,7 +2191,7 @@ RC BplusTreeScanner::fix_user_key(
 
   // 这里很粗暴，变长字段才需要做调整，其它默认都不需要做调整
   assert(tree_handler_.file_header_.attr_type == AttrType::CHARS);
-  assert(strlen(user_key) >= static_cast<size_t>(key_len));
+  // 注意：user_key 可能不是 null 终止的字符串，不要使用 strlen
 
   *should_inclusive = false;
 
