@@ -17,6 +17,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/log/log.h"
 #include "event/session_event.h"
 #include "event/sql_event.h"
+#include "event/sql_debug.h"
 #include "sql/executor/command_executor.h"
 #include "sql/operator/calc_physical_operator.h"
 #include "sql/stmt/select_stmt.h"
@@ -28,6 +29,9 @@ using namespace common;
 RC ExecuteStage::handle_request(SQLStageEvent *sql_event)
 {
   RC rc = RC::SUCCESS;
+
+  // 输出当前执行的 SQL 语句
+  sql_debug("[SQL] %s", sql_event->sql().c_str());
 
   const unique_ptr<PhysicalOperator> &physical_operator = sql_event->physical_operator();
   if (physical_operator != nullptr) {

@@ -1628,7 +1628,6 @@ RC BplusTreeHandler::insert_entry(const char *user_key, const RID *rid,const RID
     LOG_WARN("Invalid arguments, key is empty or rid is empty");
     return RC::INVALID_ARGUMENT;
   }
-  printf("insert entry, key: %s, rid: %s\n", user_key, rid->to_string().c_str());
   if (file_header_.is_unique) {
     list<RID> rids;
     RC rc = get_entry(user_key, file_header_.attr_length, rids);
@@ -1638,7 +1637,6 @@ RC BplusTreeHandler::insert_entry(const char *user_key, const RID *rid,const RID
         if(old_rid != nullptr && item == *old_rid){
           continue; // 如果是更新操作，并且旧的rid和当前rid相同，则不算重复
         }
-        printf("rid: %s\n", item.to_string().c_str());
         has_duplicate = true;
       }
       if (has_duplicate) {
