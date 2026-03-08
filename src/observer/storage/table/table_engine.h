@@ -38,7 +38,7 @@ public:
   TableEngine(TableMeta *table_meta) : table_meta_(table_meta) {}
   virtual ~TableEngine() = default;
 
-  virtual RC insert_record(Record &record)                                                        = 0;
+  virtual RC insert_record(Record &record, const RID *old_rid = nullptr)                          = 0;
   virtual RC insert_chunk(const Chunk &chunk)                                                     = 0;
   virtual RC delete_record(const Record &record)                                                  = 0;
   virtual RC insert_record_with_trx(Record &record, Trx *trx)                                     = 0;

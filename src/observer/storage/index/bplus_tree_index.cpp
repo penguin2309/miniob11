@@ -80,7 +80,7 @@ RC BplusTreeIndex::close()
   return RC::SUCCESS;
 }
 
-RC BplusTreeIndex::insert_entry(const char *record, const RID *rid)
+RC BplusTreeIndex::insert_entry(const char *record, const RID *rid, const RID *old_rid)
 {
   // 构造包含所有字段的连续内存块
   int total_len = 0;
@@ -94,8 +94,12 @@ RC BplusTreeIndex::insert_entry(const char *record, const RID *rid)
     memcpy(key_data + offset, record + field_info.offset, field_info.length);
     offset += field_info.length;
   }
-  
-  RC rc = index_handler_.insert_entry(key_data, rid);
+  printf("insert_entry, key_data: ");
+  for (int i = 0; i < total_len; i++) {
+    printf("%02x ", (unsigned char)key_data[i]);
+  }
+  printf("\n");
+  RC rc = index_handler_.insert_entry(key_data, rid, old_rid);
   delete[] key_data;
   return rc;
 }

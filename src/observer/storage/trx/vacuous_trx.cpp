@@ -39,12 +39,12 @@ RC VacuousTrx::update_record(Table *table, Record &old_record, Record &new_recor
   // fix：先插入新记录，成功后再删除旧记录
   // 这样即使插入失败，旧记录还在，数据不会丢失
   
-  RC rc = table->insert_record(new_record);
+  RC rc = table->insert_record(new_record, &old_record.rid());
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to insert new record during update. rc=%s", strrc(rc));
     return rc;
   }
-  
+  printf("update_record: inserted new record with rid %s\n", new_record.rid().to_string().c_str());
   // 新记录插入成功，现在删除旧记录
   rc = table->delete_record(old_record);
   if (rc != RC::SUCCESS) {

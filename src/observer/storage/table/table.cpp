@@ -172,9 +172,9 @@ RC Table::open(Db *db, const char *meta_file, const char *base_dir)
   return rc;
 }
 
-RC Table::insert_record(Record &record)
+RC Table::insert_record(Record &record, const RID *old_rid)
 {
-  return engine_->insert_record(record);
+  return engine_->insert_record(record, old_rid);
 }
 
 RC Table::insert_chunk(const Chunk& chunk)

@@ -31,7 +31,7 @@ public:
   RC open(Table *table, const char *file_name, const IndexMeta &index_meta, const std::vector<const FieldMeta*> &fields) override;
   RC close();
 
-  RC insert_entry(const char *record, const RID *rid) override;
+  RC insert_entry(const char *record, const RID *rid, const RID *old_rid = nullptr) override;
   RC delete_entry(const char *record, const RID *rid) override;
 
   /**

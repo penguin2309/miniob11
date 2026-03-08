@@ -28,7 +28,7 @@ public:
   {}
   ~LsmTableEngine() override = default;
 
-  RC insert_record(Record &record) override;
+  RC insert_record(Record &record, const RID *old_rid = nullptr) override;
   RC insert_chunk(const Chunk &chunk) override { return RC::UNIMPLEMENTED; }
   RC delete_record(const Record &record) override { return RC::UNIMPLEMENTED; }
   RC insert_record_with_trx(Record &record, Trx *trx) override { return RC::UNIMPLEMENTED; }

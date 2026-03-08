@@ -1622,18 +1622,29 @@ MemPoolItem::item_unique_ptr BplusTreeHandler::make_key(const char *user_key, in
   return key;
 }
 
-RC BplusTreeHandler::insert_entry(const char *user_key, const RID *rid)
+RC BplusTreeHandler::insert_entry(const char *user_key, const RID *rid,const RID *old_rid)
 {
   if (user_key == nullptr || rid == nullptr) {
     LOG_WARN("Invalid arguments, key is empty or rid is empty");
     return RC::INVALID_ARGUMENT;
   }
+  printf("insert entry, key: %s, rid: %s\n", user_key, rid->to_string().c_str());
   if (file_header_.is_unique) {
     list<RID> rids;
     RC rc = get_entry(user_key, file_header_.attr_length, rids);
     if (rc == RC::SUCCESS && !rids.empty()) {
-      LOG_WARN("Failed to insert unique index, key already exists. rid:%s", rid->to_string().c_str());
-      return RC::RECORD_DUPLICATE_KEY;
+      bool has_duplicate = false;
+      for(auto &item : rids){
+        if(old_rid != nullptr && item == *old_rid){
+          continue; // 如果是更新操作，并且旧的rid和当前rid相同，则不算重复
+        }
+        printf("rid: %s\n", item.to_string().c_str());
+        has_duplicate = true;
+      }
+      if (has_duplicate) {
+        LOG_WARN("Failed to insert unique index, key already exists. rid:%s", rid->to_string().c_str());
+        return RC::RECORD_DUPLICATE_KEY;
+      }
     }
   }
   MemPoolItem::item_unique_ptr pkey = make_key(user_key, *rid);

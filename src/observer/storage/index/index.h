@@ -70,8 +70,9 @@ public:
    *
    * @param record 插入的记录，当前假设记录是定长的
    * @param[out] rid    插入的记录的位置
+   * @param[in] old_rid 更新操作时旧记录的RID，用于unique索引检查（可选）
    */
-  virtual RC insert_entry(const char *record, const RID *rid) = 0;
+  virtual RC insert_entry(const char *record, const RID *rid, const RID *old_rid = nullptr) = 0;
 
   /**
    * @brief 删除一条数据
