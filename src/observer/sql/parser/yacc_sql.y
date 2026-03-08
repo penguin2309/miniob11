@@ -196,6 +196,7 @@ ConditionSqlNode *try_build_simple_condition(Expression *left, Expression *right
   ParsedSqlNode *                            sql_node;
   ConditionExprSqlNode *                     condition;
   ConditionExprListSqlNode *                 condition_list;
+  UpdateSqlNode *                            update_node;
   Value *                                    value;
   enum CompOp                                comp;
   std::vector<string>*                       string_list;  
@@ -221,6 +222,7 @@ ConditionSqlNode *try_build_simple_condition(Expression *left, Expression *right
 %destructor { delete $$; } <expression_list>
 %destructor { delete $$; } <value_list>
 %destructor { delete $$; } <condition_list>
+%destructor { delete $$; } <update_node>
 // %destructor { delete $; } <rel_attr_list>
 %destructor { delete $$; } <key_list>
 %destructor { delete $$; } <from_node>
@@ -264,6 +266,7 @@ ConditionSqlNode *try_build_simple_condition(Expression *left, Expression *right
 %type <sql_node>            select_stmt
 %type <sql_node>            insert_stmt
 %type <sql_node>            update_stmt
+%type <update_node>         update_list
 %type <sql_node>            delete_stmt
 %type <sql_node>            create_table_stmt
 %type <sql_node>            drop_table_stmt
@@ -599,18 +602,37 @@ delete_stmt:    /*  delete 语句的语法解析树*/
     }
     ;
 update_stmt:      /*  update 语句的语法解析树*/
-    UPDATE ID SET ID EQ value where 
+    UPDATE ID SET update_list where 
     {
       $$ = new ParsedSqlNode(SCF_UPDATE);
       $$->update.relation_name = $2;
-      $$->update.attribute_name = $4;
-      $$->update.value = *$6;
-      if ($7 != nullptr) {
-        $$->update.conditions.swap($7->conditions);
-        $$->update.condition_expression.reset($7->expression);
-        delete $7;
+      if ($4 != nullptr) {
+        $$->update.attribute_names.swap($4->attribute_names);
+        $$->update.values.swap($4->values);
+        delete $4;
       }
-      delete $6;
+      if ($5 != nullptr) {
+        $$->update.conditions.swap($5->conditions);
+        $$->update.condition_expression.reset($5->expression);
+        delete $5;
+      }
+    }
+    ;
+
+update_list:
+    ID EQ value
+    {
+      $$ = new UpdateSqlNode();
+      $$->attribute_names.push_back($1);
+      $$->values.push_back(*$3);
+      delete $3;
+    }
+    | update_list COMMA ID EQ value
+    {
+      $$ = $1;
+      $$->attribute_names.push_back($3);
+      $$->values.push_back(*$5);
+      delete $5;
     }
     ;
 select_stmt:        /*  select 语句的语法解析树*/

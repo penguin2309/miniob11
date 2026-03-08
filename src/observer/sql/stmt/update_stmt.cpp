@@ -18,8 +18,8 @@ See the Mulan PSL v2 for more details. */
 #include "storage/db/db.h"
 #include "sql/parser/expression_binder.h"
 
-UpdateStmt::UpdateStmt(Table *table, const FieldMeta *field_meta, const Value &value, FilterStmt *filter_stmt)
-    : table_(table), field_meta_(field_meta), value_(value), filter_stmt_(filter_stmt)
+UpdateStmt::UpdateStmt(Table *table, const std::vector<const FieldMeta *> &field_metas, const std::vector<Value> &values, FilterStmt *filter_stmt)
+    : table_(table), field_metas_(field_metas), values_(values), filter_stmt_(filter_stmt)
 {}
 
 UpdateStmt::~UpdateStmt()
@@ -45,13 +45,16 @@ RC UpdateStmt::create(Db *db, const UpdateSqlNode &update, Stmt *&stmt)
     return RC::SCHEMA_TABLE_NOT_EXIST;
   }
 
-  // check whether the field exists
-  const char *field_name = update.attribute_name.c_str();
+  // check whether the fields exist
   const TableMeta &table_meta = table->table_meta();
-  const FieldMeta *field_meta = table_meta.field(field_name);
-  if (nullptr == field_meta) {
-    LOG_WARN("no such field. table=%s, field_name=%s", table_name, field_name);
-    return RC::SCHEMA_FIELD_NOT_EXIST;
+  std::vector<const FieldMeta *> field_metas;
+  for (const auto &attr_name : update.attribute_names) {
+    const FieldMeta *field_meta = table_meta.field(attr_name.c_str());
+    if (nullptr == field_meta) {
+      LOG_WARN("no such field. table=%s, field_name=%s", table_name, attr_name.c_str());
+      return RC::SCHEMA_FIELD_NOT_EXIST;
+    }
+    field_metas.push_back(field_meta);
   }
 
   // create filter stmt
@@ -93,6 +96,6 @@ RC UpdateStmt::create(Db *db, const UpdateSqlNode &update, Stmt *&stmt)
   }
 
   // everything alright
-  stmt = new UpdateStmt(table, field_meta, update.value, filter_stmt);
+  stmt = new UpdateStmt(table, field_metas, update.values, filter_stmt);
   return RC::SUCCESS;
 }

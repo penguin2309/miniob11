@@ -31,7 +31,7 @@ class UpdateStmt : public Stmt
 public:
   UpdateStmt() = default;
   virtual ~UpdateStmt();
-  UpdateStmt(Table *table, const FieldMeta *field_meta, const Value &value, FilterStmt *filter_stmt);
+  UpdateStmt(Table *table, const std::vector<const FieldMeta *> &field_metas, const std::vector<Value> &values, FilterStmt *filter_stmt);
 
   virtual StmtType type() const override { return StmtType::UPDATE; }
 
@@ -40,13 +40,13 @@ public:
 
 public:
   Table *table() const { return table_; }
-  const FieldMeta *field_meta() const { return field_meta_; }
-  const Value &value() const { return value_; }
+  const std::vector<const FieldMeta *> &field_metas() const { return field_metas_; }
+  const std::vector<Value> &values() const { return values_; }
   FilterStmt *filter_stmt() const { return filter_stmt_; }
 
 private:
   Table *table_ = nullptr;
-  const FieldMeta *field_meta_ = nullptr;
-  Value value_;
+  std::vector<const FieldMeta *> field_metas_;
+  std::vector<Value> values_;
   FilterStmt *filter_stmt_ = nullptr;
 };

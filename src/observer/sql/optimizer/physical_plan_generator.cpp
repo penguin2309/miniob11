@@ -297,8 +297,8 @@ RC PhysicalPlanGenerator::create_plan(UpdateLogicalOperator &logical_operator, u
   // 2. 创建 UpdatePhysicalOperator
   UpdatePhysicalOperator *update_oper = new UpdatePhysicalOperator(
       logical_operator.table(), 
-      logical_operator.field_meta(), 
-      logical_operator.value()
+      logical_operator.field_metas(), 
+      logical_operator.values()
   );
 
   // 3. 链接子节点

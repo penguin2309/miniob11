@@ -326,7 +326,7 @@ RC LogicalPlanGenerator::create_plan(UpdateStmt *update_stmt, unique_ptr<Logical
   }
 
   // 3. Create Update operator
-  unique_ptr<LogicalOperator> update_oper(new UpdateLogicalOperator(table, update_stmt->field_meta(), update_stmt->value()));
+  unique_ptr<LogicalOperator> update_oper(new UpdateLogicalOperator(table, update_stmt->field_metas(), update_stmt->values()));
 
   // 4. Link operators
   if (predicate_oper) {

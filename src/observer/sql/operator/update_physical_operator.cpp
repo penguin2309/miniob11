@@ -12,8 +12,8 @@ RC UpdatePhysicalOperator::next() { return RC::RECORD_EOF; }
 
 RC UpdatePhysicalOperator::close() { return RC::SUCCESS; }
 
-UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, const FieldMeta *field_meta, const Value &value)
-    : table_(table), field_meta_(field_meta), value_(value)
+UpdatePhysicalOperator::UpdatePhysicalOperator(Table *table, const std::vector<const FieldMeta *> &field_metas, const std::vector<Value> &values)
+    : table_(table), field_metas_(field_metas), values_(values)
 {}
 
 
@@ -59,9 +59,12 @@ RC UpdatePhysicalOperator::open(Trx *trx)
   //printf("records_ size: %ld\n", records_.size());
   child->close();
 
-    // 遍历收集到的旧记录
+  // 预检查：生成所有新记录，检查是否有重复
+  vector<Record> new_records;
+  new_records.reserve(records_.size());
+  
   for (Record &old_record : records_) {
-    // 1. 创建新记录，并复制旧记录的内容
+    // 创建新记录
     Record new_record;
     new_record.set_rid(old_record.rid());
     new_record.set_key(old_record.key());
@@ -72,59 +75,107 @@ RC UpdatePhysicalOperator::open(Trx *trx)
     }
     memcpy(new_record.data(), old_record.data(), old_record.len());
     
-    // 2. 修改指定字段的值
-    // field_meta_->offset() 是字段在记录中的字节偏移量
-    // field_meta_->len() 是字段长度
-    // value_.data 是新值的指针
-    
-    // 获取新记录的数据缓冲区指针
-    char *record_data = new_record.data(); 
-    
-    // 定位到要修改的字段位置
-    char *field_ptr = record_data + field_meta_->offset();
-    
-    // 执行内存拷贝，把新值写入该位置
-    if (field_meta_->type() == AttrType::CHARS) {
-      // 对于字符串类型，需要安全拷贝，防止越界读取
-      // Value中的字符串长度可能小于字段定义的长度
-      const char *src_data = value_.data();
-      int src_len = value_.length();
-      int dest_len = field_meta_->len();
+    // 修改所有指定字段的值
+    for (size_t i = 0; i < field_metas_.size(); i++) {
+      const FieldMeta *field_meta = field_metas_[i];
+      const Value &value = values_[i];
+      char *record_data = new_record.data(); 
+      char *field_ptr = record_data + field_meta->offset();
       
-      int copy_len = (src_len < dest_len) ? src_len : dest_len;
-      
-      // 拷贝有效数据
-      memcpy(field_ptr, src_data, copy_len);
-      
-      // 如果源数据较短，剩余部分填充0
-      if (copy_len < dest_len) {
-        memset(field_ptr + copy_len, 0, dest_len - copy_len);
-      }
-    } 
-    else if (field_meta_->type() == AttrType::DATES) {
-      if (value_.attr_type() == AttrType::CHARS) {
-        Value date_value;
-        RC rc = Value::cast_to(value_, AttrType::DATES, date_value);
-        if (rc != RC::SUCCESS) {
-          LOG_WARN("failed to cast string to date. rc=%s", strrc(rc));
-          return rc;
+      if (field_meta->type() == AttrType::CHARS) {
+        const char *src_data = value.data();
+        int src_len = value.length();
+        int dest_len = field_meta->len();
+        int copy_len = (src_len < dest_len) ? src_len : dest_len;
+        memcpy(field_ptr, src_data, copy_len);
+        if (copy_len < dest_len) {
+          memset(field_ptr + copy_len, 0, dest_len - copy_len);
         }
-        memcpy(field_ptr, date_value.data(), field_meta_->len());
+      } 
+      else if (field_meta->type() == AttrType::DATES) {
+        if (value.attr_type() == AttrType::CHARS) {
+          Value date_value;
+          RC rc = Value::cast_to(value, AttrType::DATES, date_value);
+          if (rc != RC::SUCCESS) {
+            LOG_WARN("failed to cast string to date. rc=%s", strrc(rc));
+            return rc;
+          }
+          memcpy(field_ptr, date_value.data(), field_meta->len());
+        } 
+        else {
+          memcpy(field_ptr, value.data(), field_meta->len());
+        }
       } 
       else {
-        memcpy(field_ptr, value_.data(), field_meta_->len());
+        memcpy(field_ptr, value.data(), field_meta->len());
       }
-    } 
-    else {
-      // 对于其他定长类型(int/float等)，直接拷贝
-      // 注意：这里假设 value_ 的类型与 field_meta_ 类型一致且长度匹配
-      // 如果类型不匹配(如 string赋值给int)，这里简单的memcpy可能会导致数据错误
-      // 但为了修复 crash 问题，我们首先保证内存访问安全
-      memcpy(field_ptr, value_.data(), field_meta_->len());
     }
+    
+    new_records.emplace_back(std::move(new_record));
+  }
+  
+  // 检查是否与唯一索引冲突
+  // 只有当更新的字段包含某个唯一索引的所有字段时，才需要检查
+  const TableMeta &table_meta = table_->table_meta();
+  bool need_check_unique = false;
+  
+  // 遍历所有索引，找出与更新字段匹配的唯一索引
+  for (int i = 0; i < table_meta.index_num(); i++) {
+    const IndexMeta *index_meta = table_meta.index(i);
+    if (!index_meta->is_unique()) {
+      continue;  // 只检查唯一索引
+    }
+    
+    // 检查该唯一索引的所有字段是否都在更新字段中
+    const auto &index_fields = index_meta->fields_meta();
+    bool all_fields_in_update = true;
+    for (const auto &idx_field_name : index_fields) {
+      bool found = false;
+      for (const auto *update_field : field_metas_) {
+        if (update_field->name() == idx_field_name) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        all_fields_in_update = false;
+        break;
+      }
+    }
+    
+    if (all_fields_in_update) {
+      need_check_unique = true;
+      break;
+    }
+  }
+  
+  // 只有需要检查唯一索引时，才检查新记录之间是否有重复
+  if (need_check_unique) {
+    for (size_t i = 0; i < new_records.size(); i++) {
+      for (size_t j = i + 1; j < new_records.size(); j++) {
+        bool same = true;
+        for (const auto *field_meta : field_metas_) {
+          if (memcmp(new_records[i].data() + field_meta->offset(),
+                     new_records[j].data() + field_meta->offset(),
+                     field_meta->len()) != 0) {
+            same = false;
+            break;
+          }
+        }
+        if (same) {
+          LOG_WARN("duplicate key detected in update records");
+          return RC::RECORD_DUPLICATE_KEY;
+        }
+      }
+    }
+  }
 
-    // 3. 调用事务接口执行更新
-    // 必须传入 old_record 和 new_record，因为MVCC或UndoLog需要旧值
+  // 执行更新
+  for (size_t idx = 0; idx < records_.size(); idx++) {
+    Record &old_record = records_[idx];
+    Record &new_record = new_records[idx];
+
+    // 调用事务接口执行更新
     rc = trx_->update_record(table_, old_record, new_record);
     
     if (rc != RC::SUCCESS) {

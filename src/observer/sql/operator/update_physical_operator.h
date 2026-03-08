@@ -14,7 +14,7 @@ class UpdatePhysicalOperator : public PhysicalOperator
 {
 public:
 
-  UpdatePhysicalOperator(Table *table, const FieldMeta *field_meta, const Value &value);
+  UpdatePhysicalOperator(Table *table, const std::vector<const FieldMeta *> &field_metas, const std::vector<Value> &values);
 
   virtual ~UpdatePhysicalOperator() = default;
 
@@ -30,7 +30,7 @@ public:
 
 private:
   Table *table_;              // 要更新的表
-  const FieldMeta *field_meta_; // 要更新的字段元数据
-  Value value_;               // 更新后的新值
+  std::vector<const FieldMeta *> field_metas_; // 要更新的字段元数据列表
+  std::vector<Value> values_; // 更新后的新值列表
   Trx *trx_ = nullptr;        // 当前事务对象
 };

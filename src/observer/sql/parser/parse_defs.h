@@ -153,9 +153,9 @@ struct DeleteSqlNode
  */
 struct UpdateSqlNode
 {
-  string                   relation_name;   ///< Relation to update
-  string                   attribute_name;  ///< 更新的字段，仅支持一个字段
-  Value                    value;           ///< 更新的值，仅支持一个字段
+  string                   relation_name;    ///< Relation to update
+  vector<string>           attribute_names;  ///< 更新的字段列表
+  vector<Value>            values;           ///< 更新的值列表
   vector<ConditionSqlNode> conditions;
   unique_ptr<Expression>   condition_expression;
 };

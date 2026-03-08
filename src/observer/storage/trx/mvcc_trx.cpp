@@ -136,12 +136,47 @@ RC MvccTrx::insert_record(Table *table, Record &record)
 
 RC MvccTrx::update_record(Table *table, Record &old_record, Record &new_record)
 {
+  // 先保存旧记录的 end_field 值，用于可能的回滚
+  Field begin_field, end_field;
+  trx_fields(table, begin_field, end_field);
+  int32_t old_end_xid = end_field.get_int(old_record);
+  
   RC rc = delete_record(table, old_record);
   if (rc != RC::SUCCESS) {
     LOG_WARN("failed to delete old record during update. rc=%s", strrc(rc));
     return rc;
   }
-  return insert_record(table, new_record);
+  
+  // 记录 delete 操作在 operations_ 中的位置，以便回滚时移除
+  size_t delete_op_index = operations_.size() - 1;
+  
+  rc = insert_record(table, new_record);
+  if (rc != RC::SUCCESS) {
+    // 插入新记录失败，需要回滚删除操作
+    LOG_WARN("failed to insert new record during update. rc=%s, will rollback delete", strrc(rc));
+    
+    // 恢复旧记录的 end_field，撤销删除标记
+    RC rollback_rc = table->visit_record(old_record.rid(), [&end_field, old_end_xid](Record &inplace_record) -> bool {
+      end_field.set_int(inplace_record, old_end_xid);
+      return true;
+    });
+    
+    if (rollback_rc != RC::SUCCESS) {
+      LOG_PANIC("failed to rollback delete operation during update. rc=%s", strrc(rollback_rc));
+    } else {
+      LOG_INFO("rollback delete operation success. restored end_xid to %d", old_end_xid);
+    }
+    
+    // 从 operations_ 中移除 delete 操作
+    if (delete_op_index < operations_.size() && 
+        operations_[delete_op_index].type() == Operation::Type::DELETE) {
+      operations_.erase(operations_.begin() + delete_op_index);
+    }
+    
+    return rc;
+  }
+  
+  return RC::SUCCESS;
 }
 
 RC MvccTrx::delete_record(Table *table, Record &record)
