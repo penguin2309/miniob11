@@ -163,7 +163,14 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
 
     last_oper = &group_by_oper;
   }
-
+  unique_ptr<LogicalOperator>having_oper;
+  if(select_stmt->having()!=nullptr){
+    having_oper=make_unique<PredicateLogicalOperator>(unique_ptr<Expression>(select_stmt->having()->copy()));
+    if (*last_oper) {
+      having_oper->add_child(std::move(*last_oper));
+    }
+    last_oper = &having_oper;
+  }
   unique_ptr<LogicalOperator> project_oper = make_unique<ProjectLogicalOperator>(std::move(select_stmt->query_expressions()));
   if (*last_oper) {
     project_oper->add_child(std::move(*last_oper));

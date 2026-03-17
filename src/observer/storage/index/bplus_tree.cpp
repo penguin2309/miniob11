@@ -2025,7 +2025,24 @@ RC BplusTreeScanner::open(const char *left_user_key, int left_len, bool left_inc
 
     MemPoolItem::item_unique_ptr left_pkey;
     // 对于多字段索引的前缀查询，使用0x80填充剩余字段（对应INT最小值）
-    int fill_byte = (tree_handler_.file_header_.field_count > 1 && left_len < tree_handler_.file_header_.attr_length) ? 0x80 : 0;
+    int fill_byte =0x00;
+    //printf("left_len=%d,attr_length=%d\n",left_len,tree_handler_.file_header_.attr_length);
+    if (tree_handler_.file_header_.field_count > 1 && left_len < tree_handler_.file_header_.attr_length) {
+      int offset=0;
+      //printf("field_count=%d\n",tree_handler_.file_header_.field_count);
+      for(int i=0;i<tree_handler_.file_header_.field_count;i++){
+        offset+=tree_handler_.file_header_.field_lengths[i];
+        //printf("offset=%d,left_len=%d\n",offset,left_len);
+        if(left_len<offset){
+          //printf("field_index=%d,field_length=%d,attr_type=%d\n",i,tree_handler_.file_header_.field_lengths[i],static_cast<int>(tree_handler_.file_header_.field_types[i]));
+          AttrType t=tree_handler_.file_header_.field_types[i];
+          if(t==AttrType::INTS){
+            fill_byte=0x80;
+            break;
+          }
+        }
+      }
+    }
     if (left_inclusive) {
       left_pkey = tree_handler_.make_key(fixed_left_key, left_len, *RID::min(), fill_byte);
     } else {

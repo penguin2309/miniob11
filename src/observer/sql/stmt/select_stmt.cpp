@@ -93,6 +93,22 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
     }
   }
 
+  unique_ptr<Expression> having_expr;
+  if (select_sql.having) {
+    unique_ptr<Expression> having = std::move(select_sql.having);
+    vector<unique_ptr<Expression>> having_expr_;
+    RC rc = expression_binder.bind_expression(having, having_expr_);
+    if (OB_FAIL(rc)) {
+      LOG_INFO("bind having expression failed. rc=%s", strrc(rc));
+      return rc;
+    }
+    if (having_expr_.size() != 1) {
+      LOG_WARN("invalid having expression size: %d", having_expr_.size());
+      return RC::INVALID_ARGUMENT;
+    }
+    having_expr = std::move(having_expr_.front());
+  }
+
   unique_ptr<Expression> condition_expr;
   if (select_sql.condition_expression) {
     unique_ptr<Expression> condition = std::move(select_sql.condition_expression);
@@ -139,6 +155,7 @@ RC SelectStmt::create(Db *db, SelectSqlNode &select_sql, Stmt *&stmt)
   select_stmt->query_expressions_.swap(bound_expressions);
   select_stmt->filter_stmt_ = filter_stmt;
   select_stmt->group_by_.swap(group_by_expressions);
+  select_stmt->having_ = std::move(having_expr);
   stmt                      = select_stmt;
   return RC::SUCCESS;
 }
